@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 520" width="620" height="520" role="img" aria-labelledby="title desc">
+<title id="title">Qwen4-35B-A3B on RTX 5090 benchmark</title>
+<desc id="desc">Q4 200K, A NVFP4 and B UD-Q6_K decode at 137.9, 294.1 and 203.5 tokens per second, respectively. The same OpenCode task finishes in 18.42, 17.79 and 12.87 seconds, respectively.</desc>
+<style>
+text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#f1f5f9}
+.heading{font-size:24px;font-weight:700}
+.sub{font-size:16px;fill:#b9c7da}
+.label{font-size:18px;font-weight:600}
+.value{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.axis{font-size:14px;fill:#b9c7da}
+</style>
+<g transform="translate(0 0)">
+  <rect x="1" y="1" width="618" height="250" rx="18" fill="#151e2e" stroke="#314056"/>
+  <text class="heading" x="25" y="38">Decode throughput</text>
+  <text class="sub" x="25" y="63">Same 9,205-token input · thinking off</text>
+  <path d="M161 88v119" stroke="#344359"/><text class="axis" x="161" y="230" text-anchor="middle">0</text>
+  <path d="M271.31 88v119" stroke="#344359"/><text class="axis" x="271.31" y="230" text-anchor="middle">100</text>
+  <path d="M381.63 88v119" stroke="#344359"/><text class="axis" x="381.63" y="230" text-anchor="middle">200</text>
+  <path d="M491.94 88v119" stroke="#344359"/><text class="axis" x="491.94" y="230" text-anchor="middle">300</text>
+  <text class="label" x="25" y="109">Q4 200K</text><rect x="161" y="93" width="152.12" height="21" rx="5" fill="#94a3b8"/><text class="value" x="323.12" y="109">137.9 tok/s</text>
+  <text class="label" x="25" y="149">A · NVFP4</text><rect x="161" y="133" width="324.43" height="21" rx="5" fill="#60a5fa"/><text class="value" x="495.43" y="149">294.1 tok/s</text>
+  <text class="label" x="25" y="189">B · UD-Q6_K</text><rect x="161" y="173" width="224.49" height="21" rx="5" fill="#6ee7b7"/><text class="value" x="395.49" y="189">203.5 tok/s</text>
+</g>
+<g transform="translate(0 268)">
+  <rect x="1" y="1" width="618" height="250" rx="18" fill="#151e2e" stroke="#314056"/>
+  <text class="heading" x="25" y="38">OpenCode task time</text>
+  <text class="sub" x="25" y="63">Same fixture and checks · one run per profile</text>
+  <path d="M161 88v119" stroke="#344359"/><text class="axis" x="161" y="230" text-anchor="middle">0</text>
+  <path d="M249.25 88v119" stroke="#344359"/><text class="axis" x="249.25" y="230" text-anchor="middle">5</text>
+  <path d="M337.5 88v119" stroke="#344359"/><text class="axis" x="337.5" y="230" text-anchor="middle">10</text>
+  <path d="M425.75 88v119" stroke="#344359"/><text class="axis" x="425.75" y="230" text-anchor="middle">15</text>
+  <path d="M514 88v119" stroke="#344359"/><text class="axis" x="514" y="230" text-anchor="middle">20</text>
+  <text class="label" x="25" y="109">Q4 200K</text><rect x="161" y="93" width="325.11" height="21" rx="5" fill="#94a3b8"/><text class="value" x="496.11" y="109">18.42 s</text>
+  <text class="label" x="25" y="149">A · NVFP4</text><rect x="161" y="133" width="313.99" height="21" rx="5" fill="#60a5fa"/><text class="value" x="484.99" y="149">17.79 s</text>
+  <text class="label" x="25" y="189">B · UD-Q6_K</text><rect x="161" y="173" width="227.16" height="21" rx="5" fill="#6ee7b7"/><text class="value" x="398.16" y="189">12.87 s</text>
+</g>
+</svg>

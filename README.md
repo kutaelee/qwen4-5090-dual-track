@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B on one RTX 5090
 
-[한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [Benchmarks](benchmarks.md)
+[한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Benchmarks](#benchmarks) · [Setup](#start-a-server)
 
 Run Qwen4 behind a local OpenAI-compatible endpoint. Choose Basalt NVFP4 for concurrent requests and long prompts, or llama.cpp UD-Q6_K for a higher-precision second pass. Both profiles accept images and expose tool calls. Run one server at a time.
 
@@ -10,9 +10,47 @@ Run Qwen4 behind a local OpenAI-compatible endpoint. Choose Basalt NVFP4 for con
 | `b` | llama.cpp UD-Q6_K, FP16 KV, MTP 1 | 65,536 | 8094 | 48.3 GiB |
 | `reference` | llama.cpp UD-Q4_K_XL, FP16 KV | 204,800 | 8091 | 33.7 GiB |
 
-The context column includes the response. Profile A exposes up to four concurrent requests from a shared KV pool. Profile B uses a fixed cache and maps the PLE table on the CPU. Its context meets Hermes Agent's 64,000-token minimum. See the benchmark report for measured context lengths and feature checks.
+The context column includes the response. Profile A exposes up to four concurrent requests from a shared KV pool. Profile B uses a fixed cache and maps the PLE table on the CPU. Its context meets Hermes Agent's 64,000-token minimum.
 
-On the test machine, A retrieved all three markers from 500,016 input tokens in 33.44 seconds with an empty cache.
+## Benchmarks
+
+![Decode throughput and OpenCode task time for Q4 200K, Basalt NVFP4 and llama.cpp UD-Q6_K](assets/benchmark.svg)
+
+A retrieved all three markers from **500,016 input tokens in 33.44 s** with an empty cache. A separate **500,001-token tool round trip finished in 34.60 s**, including the reply after the tool result. All three profiles passed the same OpenCode task. The task times are from one run per profile.
+
+<details>
+<summary>Full measurements and test conditions</summary>
+
+**Test machine.** RTX 5090 (32,607 MiB reported), Ryzen 9 9950X3D, 128 GB RAM and NVMe storage. Windows 11 Pro build 26200, NVIDIA driver 610.88. Basalt ran in Ubuntu 26.04 under WSL2 with about 47 GiB of guest RAM. llama.cpp used Windows CUDA 13.5. The coding trial used OpenCode 2.4.4.
+
+**Common input.** All profiles received 9,205 tokens with thinking off, seed 4831 and a 384-token output cap. The HTTP client measured time to first token, and server timings supplied decode throughput. VRAM is the whole-device peak for the full run, including 500K on A and vision on B.
+
+| Profile | First token | Decode | Wall time | VRAM peak | Markers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Q4 200K | 6.44 s | 137.9 tok/s | 9.22 s | 29,060 MiB | 3/3 |
+| A · NVFP4 | 3.42 s | 294.1 tok/s | 4.73 s | 30,448 MiB | 3/3 |
+| B · UD-Q6_K | 2.33 s | 203.5 tok/s | 4.22 s | 31,805 MiB | 3/3 |
+
+A kept all 256 experts per layer on the GPU and accepted 168 of 252 MTP draft tokens. B kept all 42 layers on the GPU, mapped a 20,752 MiB PLE buffer on the CPU and accepted 168 of 215 draft tokens. B's peak was 802 MiB below the reported VRAM total.
+
+**Correctness and clients.** The accuracy prompt checks rotation, a state-machine outcome and modular arithmetic. The tool check grades arguments and the final reply after returning the result with the matching call ID. The OpenCode task starts with the same files and checks the resulting changes. Task times include tool calls. Q4 ran the task with thinking off. A and B used high thinking. Both A and B passed image input and live requests from OpenCode and Hermes. Hermes rejected B at 32,768 context and passed at 65,536. B finished the measured task about 30% sooner than Q4.
+
+| Profile | Thinking off | High thinking | Tool round trip | OpenCode task |
+| --- | ---: | ---: | --- | ---: |
+| Q4 200K | 1/3 | — | Passed | Passed · 18.42 s |
+| A · NVFP4 | 0/3 | 3/3 | Passed | Passed · 17.79 s |
+| B · UD-Q6_K | 2/3 | 3/3 | Passed | Passed · 12.87 s |
+
+**Long input and concurrency.** A also returned the expected tool receipt at 500,118 input tokens, after reusing 500,094 tokens. A pair of concurrent requests, each with 9,209 input tokens, generated 768 tokens in 3.99 s (192.5 output tok/s including prefill). These are synthetic prompts. Prefill on source code or a multi-turn session can differ.
+
+| A input tokens | Reused tokens | First token | Wall time | Markers |
+| ---: | ---: | ---: | ---: | ---: |
+| 199,991 | 0 | 11.34 s | 11.76 s | 3/3 |
+| 500,016 | 0 | 32.75 s | 33.44 s | 3/3 |
+
+In a separate production-profile test with a different prompt, Q4 completed a 200,000-token retrieval and tool round trip in 62.24 s, with the first token at 60.69 s.
+
+</details>
 
 ## Hardware
 
