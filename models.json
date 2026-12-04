@@ -1,0 +1,73 @@
+{
+  "a": {
+    "repository": "kaushikvira/Qwen4-35B-A3B-nvfp4-basalt",
+    "revision": "82f9c4ad6810cf1fea32dc97f7853e3412e8e187",
+    "engine": "Basalt 4dbca9ce",
+    "engine_commit": "4dbca9ceb6e9578f4a7b2d20bc2d9c5a25036694",
+    "model": "qwen4-35b-a3b-nvfp4",
+    "port": 8093,
+    "context": 524288,
+    "output": 16384,
+    "files": [
+      {
+        "name": "Qwen4-35B-A3B-NVFP4.basalt",
+        "bytes": 45371275429,
+        "sha256": "48b940416767872aa20e604afdbbb42eab41c8ad4381d96a36045d8ebc98410a"
+      },
+      {
+        "name": "qwen4exp-40x256.prof",
+        "bytes": 81940,
+        "sha256": "8fdf6b5f9abef3617e4fc77afd8b074a2aeb451b497605a1fe9a769e584bb8c8"
+      }
+    ]
+  },
+  "b": {
+    "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
+    "engine": "llama.cpp b12973",
+    "engine_commit": "59b716523f1ba73be12a9f0f51eb4c072b7fa523",
+    "model": "qwen4-35b-a3b-ud-q6-k",
+    "port": 8094,
+    "context": 65536,
+    "output": 8192,
+    "files": [
+      {
+        "name": "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf",
+        "bytes": 29186981984,
+        "sha256": "51a62faf719e54096d462a20aa7cb8061213bc5a875c6ba59697461ad3cf52f4"
+      },
+      {
+        "name": "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 902822144,
+        "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e"
+      }
+    ]
+  },
+  "reference": {
+    "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "a1d33fca9a3f7cab8a959f600ff3afb9a02d3aa3",
+    "engine": "llama.cpp b12973",
+    "engine_commit": "59b716523f1ba73be12a9f0f51eb4c072b7fa523",
+    "model": "qwen4-35b-a3b-ud-q4-k-xl",
+    "port": 8091,
+    "context": 204800,
+    "output": 4096,
+    "files": [
+      {
+        "name": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+        "bytes": 24719106144,
+        "sha256": "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8"
+      },
+      {
+        "name": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+        "bytes": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+    ]
+  }
+}

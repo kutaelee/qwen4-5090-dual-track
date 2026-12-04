@@ -1,0 +1,192 @@
+"""Fetch pinned model files, run one local server, or print a client profile."""
+
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent
+MODELS = json.loads((ROOT / "models.json").read_text(encoding="utf-8"))
+PROVIDERS = {"a": "qwen4-basalt", "b": "qwen4-precision", "reference": "qwen4-local"}
+
+
+def artifact_paths(track, directory):
+    return [directory / track / item["name"] for item in MODELS[track]["files"]]
+
+
+def fetch(track, directory):
+    from huggingface_hub import hf_hub_download
+
+    model = MODELS[track]
+    for item in model["files"]:
+        path = hf_hub_download(model["repository"], item["name"], revision=model["revision"],
+                               local_dir=directory / track, token=False)
+        with open(path, "rb") as data:
+            digest = hashlib.file_digest(data, "sha256").hexdigest()
+        if digest != item["sha256"] or Path(path).stat().st_size != item["bytes"]:
+            raise RuntimeError(f"Checksum or size differs: {path}")
+        print(f"{digest}  {path}", flush=True)
+
+
+def basalt_config(model, weights):
+    return {
+        "version": 2,
+        "engine": {
+            "resident-experts": True, "spec": 8, "prefill": "auto", "relaxed-drafting": 0.5,
+            "prompt-cache": 24, "checkpoint-pool-mib": 4096, "vram-reserve-mib": 1600,
+            "conversation-cache-mib": 8192, "conversation-cache-slots": 16,
+            "conversation-cache-min-free-mib": 8192, "conversation-cache-min-tokens": 10000,
+        },
+        "models": [{
+            "alias": model["model"], "model": str(weights), "gpu": "0", "kv": "int8",
+            "max-context": model["context"], "max-running": 4, "vision": "dynamic",
+            "reasoning-budget-tokens": 16384, "reasoning-effort": "high",
+            "thinking-loop-tokens": 1024, "temperature": 1.0, "top-p": 0.95, "top-k": 20,
+        }],
+        "server": {"host": "127.0.0.1", "port": model["port"]},
+    }
+
+
+def command(track, binary, files, config):
+    model = MODELS[track]
+    if track == "a":
+        return [str(binary), "serve", "--config", str(config)]
+    launch = [str(binary), "-m", str(files[0]), "--alias", model["model"], "--host", "127.0.0.1",
+              "--port", str(model["port"]), "--jinja", "-np", "1", "-fa", "on", "-c", str(model["context"]),
+              "--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU",
+              "--cache-type-k", "f16", "--cache-type-v", "f16", "--no-context-shift",
+              "--offline", "--log-timestamps", "--log-verbosity", "4"]
+    if track == "b":
+        return launch + ["--mmproj", str(files[2]), "--fit", "on", "--fit-target", "1800", "--ubatch-size", "256",
+                         "--spec-type", "draft-mtp", "--spec-draft-n-max", "1", "--reasoning", "auto",
+                         "--reasoning-effort", "high", "--temp", "1.0", "--top-p", "0.95", "--top-k", "20"]
+    return launch + ["--no-mmproj", "-ngl", "999", "--ubatch-size", "128",
+                     "--reasoning", "auto", "--reasoning-budget", "0"]
+
+
+@contextlib.contextmanager
+def exclusive_server():
+    directory = Path.home() / ".cache" / "qwen4-5090"
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "server.lock").open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise SystemExit("Another Qwen4 launcher holds the server lock.") from None
+
+        for model in MODELS.values():
+            with socket.socket() as probe:
+                probe.settimeout(1)
+                if probe.connect_ex(("127.0.0.1", model["port"])) == 0:
+                    raise SystemExit(f'Stop the process on port {model["port"]} before starting a track.')
+        yield
+
+
+def serve(args, directory):
+    files = artifact_paths(args.track, directory)
+    config = basalt_config(MODELS[args.track], files[0]) if args.track == "a" else None
+    if args.print_command:
+        print(json.dumps({"argv": command(args.track, args.binary, files, "basalt.json"), "config": config}, indent=2))
+        return
+    for path, item in zip(files, MODELS[args.track]["files"], strict=True):
+        if not path.is_file() or path.stat().st_size != item["bytes"]:
+            raise SystemExit(f"Missing or incomplete file: {path}. Run fetch for this track.")
+    with exclusive_server(), tempfile.TemporaryDirectory(prefix="qwen4-") as work:
+        path = Path(work) / "basalt.json"
+        if config:
+            path.write_text(json.dumps(config), encoding="utf-8")
+        launch = command(args.track, args.binary, files, path)
+        child = subprocess.Popen(launch, cwd=ROOT)
+        try:
+            raise SystemExit(child.wait())
+        except KeyboardInterrupt:
+            try:
+                child.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                child.terminate()
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+
+
+def client(track, target):
+    model = MODELS[track]
+    endpoint = f'http://127.0.0.1:{model["port"]}/v1'
+    selection = model["model"]
+    effort = "off" if track == "reference" else "high"
+    if target == "hermes":
+        # JSON is valid YAML. This snippet can be merged into an isolated Hermes profile.
+        setting = {"model": {"default": selection, "provider": "custom", "base_url": endpoint,
+                             "api_key": "local-only", "context_length": model["context"]},
+                   "agent": {"reasoning_effort": "none" if track == "reference" else effort},
+                   "fallback_providers": []}
+    else:
+        provider = PROVIDERS[track]
+        route = f"{provider}/{selection}"
+        options = {"reasoningEffort": effort}
+        if track != "reference":
+            options.update(temperature=1.0, topP=0.95, topK=20)
+        setting = {
+            "model": route, "small_model": route, "enabled_providers": [provider], "share": "disabled",
+            "provider": {provider: {
+                "npm": "@ai-sdk/openai-compatible",
+                "name": selection,
+                "options": {"baseURL": endpoint, "apiKey": "local-only"},
+                "models": {selection: {
+                    "name": selection, "tool_call": True, "reasoning": track != "reference",
+                    "modalities": {"input": ["text"] if track == "reference" else ["text", "image"], "output": ["text"]},
+                    "options": options,
+                    "limit": {"context": model["context"], "input": 200000 if track == "reference" else model["context"] - model["output"],
+                              "output": model["output"]},
+                }},
+            }},
+        }
+    print(json.dumps(setting, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    for action in ("fetch", "serve", "client", "check"):
+        sub = actions.add_parser(action)
+        sub.add_argument("track", choices=MODELS)
+        if action in ("fetch", "serve"):
+            sub.add_argument("--models", type=Path, default=ROOT / ".models", help="Model directory on an NVMe SSD")
+        if action == "serve":
+            sub.add_argument("--binary", type=Path, required=True)
+            sub.add_argument("--print-command", action="store_true")
+        if action == "client":
+            sub.add_argument("target", choices=("opencode", "hermes"))
+
+    args = parser.parse_args()
+    if args.action == "fetch":
+        fetch(args.track, args.models.resolve())
+    elif args.action == "serve":
+        args.binary = args.binary.resolve()
+        serve(args, args.models.resolve())
+    elif args.action == "client":
+        client(args.track, args.target)
+    else:
+        from benchmark import api_check
+
+        api_check(MODELS[args.track])
+
+
+if __name__ == "__main__":
+    main()

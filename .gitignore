@@ -1,0 +1,12 @@
+.build/
+.models/
+.venv/
+.cache/
+__pycache__/
+*.gguf
+*.basalt
+*.prof
+*.log
+.env
+opencode.local.json
+hermes.local.yaml
