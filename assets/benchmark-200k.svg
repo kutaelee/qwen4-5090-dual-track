@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 235" width="620" height="235" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 279" width="620" height="279" role="img" aria-labelledby="title desc">
   <title id="title">Qwen4 tool round trip with 200,000 input tokens</title>
-  <desc id="desc">Basalt NVFP4 returned the first token in 12.36 seconds and finished in 14.33 seconds. llama.cpp UD-Q6_K returned the first token in 94.43 seconds and finished in 100.94 seconds. Both passed.</desc>
+  <desc id="desc">Basalt NVFP4 returned the first token in 12.36 seconds and finished in 14.33 seconds. Basalt UD-Q6_K returned the first token in 14.53 seconds and finished in 16.76 seconds. llama.cpp UD-Q6_K returned the first token in 94.43 seconds and finished in 100.94 seconds. All three passed.</desc>
   <style>
     text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #f1f5f9 }
     .heading { font-size: 22px; font-weight: 700 }
@@ -8,24 +8,28 @@
     .value { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums }
     .note { font-size: 13px; fill: #b9c7da }
   </style>
-  <rect x="1" y="1" width="618" height="233" rx="18" fill="#151e2e" stroke="#314056"/>
+  <rect x="1" y="1" width="618" height="277" rx="18" fill="#151e2e" stroke="#314056"/>
   <text class="heading" x="25" y="36">200,000-token tool round trip</text>
   <text class="note" x="25" y="60">Cold input, one request at a time, drafting off</text>
-  <path d="M149 77v93m87.5-93v93m87.5-93v93m87.5-93v93m87.5-93v93" stroke="#344359"/>
+  <path d="M149 77v137m87.5-137v137m87.5-137v137m87.5-137v137m87.5-137v137" stroke="#344359"/>
   <text class="label" x="25" y="106">A · NVFP4</text>
   <rect x="149" y="90" width="50.16" height="20" rx="3" fill="#8b9bb0"/>
   <path d="M152 90h40.26v20H152a3 3 0 0 1-3-3V93a3 3 0 0 1 3-3Z" fill="#60a5fa"/>
   <text class="value" x="210" y="106">14.33 s</text>
-  <text class="label" x="25" y="150">B · UD-Q6_K</text>
-  <rect x="149" y="134" width="353.28" height="20" rx="3" fill="#8b9bb0"/>
-  <path d="M152 134h327.49v20H152a3 3 0 0 1-3-3v-14a3 3 0 0 1 3-3Z" fill="#6ee7b7"/>
-  <text class="value" x="513" y="150">100.94 s</text>
+  <text class="label" x="25" y="150">Basalt Q6</text>
+  <rect x="149" y="134" width="58.66" height="20" rx="3" fill="#8b9bb0"/>
+  <path d="M152 134h47.86v20H152a3 3 0 0 1-3-3v-14a3 3 0 0 1 3-3Z" fill="#6ee7b7"/>
+  <text class="value" x="218" y="150">16.76 s</text>
+  <text class="label" x="25" y="194">llama.cpp Q6</text>
+  <rect x="149" y="178" width="353.28" height="20" rx="3" fill="#8b9bb0"/>
+  <path d="M152 178h327.49v20H152a3 3 0 0 1-3-3v-14a3 3 0 0 1 3-3Z" fill="#f9a8d4"/>
+  <text class="value" x="513" y="194">100.94 s</text>
   <g class="note" text-anchor="middle">
-    <text x="149" y="188">0</text>
-    <text x="236.5" y="188">25</text>
-    <text x="324" y="188">50</text>
-    <text x="411.5" y="188">75</text>
-    <text x="499" y="188">100 s</text>
+    <text x="149" y="232">0</text>
+    <text x="236.5" y="232">25</text>
+    <text x="324" y="232">50</text>
+    <text x="411.5" y="232">75</text>
+    <text x="499" y="232">100 s</text>
   </g>
-  <text class="note" x="25" y="215">Color shows time to first token. Gray shows the rest of the round trip.</text>
+  <text class="note" x="25" y="259">Color shows time to first token. Gray shows the rest of the round trip.</text>
 </svg>

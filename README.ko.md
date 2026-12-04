@@ -2,11 +2,12 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [벤치마크](#벤치마크) · [서버 기동](#서버-기동)
 
-Qwen4를 로컬에서 실행하고 OpenCode, Hermes 또는 OpenAI 호환 클라이언트에 연결한다. 긴 입력·병렬 요청에는 Basalt NVFP4를, 수학이나 상태 전이처럼 답을 다시 확인할 때는 llama.cpp UD-Q6_K를 쓴다. 두 프로필 모두 이미지와 도구 호출을 지원하도록 구성했다. 서버는 한 번에 하나만 실행한다.
+Qwen4를 로컬에서 실행하고 OpenCode, T3 Code, Hermes에 연결한다. 병렬 요청과 이미지에는 Basalt NVFP4를, 200,000토큰 텍스트 입력과 도구 호출에는 Basalt UD-Q6_K를 쓴다. llama.cpp 프로필은 비교용이다. 서버는 한 번에 하나만 실행한다.
 
 | 프로필 | 구성 | 전체 컨텍스트 | 포트 | 다운로드 |
 | --- | --- | ---: | ---: | ---: |
 | `a` | Basalt NVFP4, int8 KV, MTP 8 | 524,288 | 8093 | 42.3 GiB |
+| `q6-basalt` | Basalt UD-Q6_K, INT8 Elastic KV, 텍스트 | 204,800 | 8094 | 48.3 GiB, 변환 팩 48.6 GiB 별도 |
 | `b` | llama.cpp UD-Q6_K, FP16 KV, MTP 1 | 65,536 | 8094 | 48.3 GiB |
 | `reference` | llama.cpp UD-Q4_K_XL, FP16 KV | 204,800 | 8091 | 33.7 GiB |
 
@@ -16,18 +17,21 @@ Qwen4를 로컬에서 실행하고 OpenCode, Hermes 또는 OpenAI 호환 클라�
 
 ### 200,000토큰 도구 왕복
 
-![Basalt NVFP4와 llama.cpp UD-Q6_K의 첫 토큰 지연과 도구 왕복 시간](assets/benchmark-200k.svg)
+![세 프로필의 200K 첫 토큰 지연과 도구 왕복 시간](assets/benchmark-200k.svg)
 
 | 프로필 | 첫 토큰 | 콜드 프리필 | 후속 응답 생성 | 도구 왕복 | VRAM 피크 | 표식과 도구 |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | A · NVFP4, int8 KV | 12.36초 | 16,455.8 tok/s | 242.1 tok/s | 14.33초 | 23,483 MiB | 3/3 · 통과 |
+| Basalt · UD-Q6_K, INT8 Elastic KV | 14.53초 | 13,968.3 tok/s | 216.9 tok/s | 16.76초 | 30,049 MiB | 3/3 · 통과 |
 | B · UD-Q6_K, Q8_0 KV | 94.43초 | 2,122.6 tok/s | 68.9 tok/s | 100.94초 | 29,970 MiB | 3/3 · 통과 |
 
-두 서버 모두 한도 204,800토큰, 슬롯 1개로 실행하고 thinking과 추측 디코딩을 껐다. 채팅 템플릿을 적용한 200,000토큰 프롬프트가 바이트 단위까지 일치했다. 첫 요청은 캐시를 재사용하지 않았고, 세 표식을 인자로 담은 54토큰 도구 호출을 반환했다. 후속 응답은 200,053토큰을 재사용하고 올바른 영수증을 반환한 뒤 출력 한도 384토큰에 도달했다. 생성 속도는 이 후속 응답에서 측정했다. VRAM은 각 검증 중 GPU 전체 피크다.
+세 서버 모두 한도 204,800토큰, 슬롯 1개로 실행하고 thinking과 추측 디코딩을 껐다. 채팅 템플릿을 적용한 200,000토큰 프롬프트가 바이트 단위까지 일치했다. 첫 요청은 캐시를 재사용하지 않았고, 세 표식을 인자로 담은 54토큰 도구 호출을 반환했다. 후속 응답은 200,053토큰을 재사용하고 올바른 영수증을 반환한 뒤 출력 한도 384토큰에 도달했다. 생성 속도는 이 후속 응답에서 측정했다. VRAM은 각 검증 중 GPU 전체 피크다.
 
 B는 PLE 테이블, 비전 인코더, 37~39번 층의 라우팅 엑스퍼트를 CPU에 뒀다. GPU에는 어텐션 K/V 2,125 MiB와 인덱서 531.25 MiB가 잡혔다. 같은 Q8_0 설정에서 엑스퍼트를 GPU에 모두 둔 경우 기동 시 31,369 MiB를 사용했다. `b` 기본 프로필의 한도는 65,536토큰이다. 아래 Q4의 62.24초는 다른 프롬프트로 측정했다.
 
-같은 204,800토큰 서버 한도에서 OpenCode 2.4.4로 짧은 코딩 작업을 따로 실행했다. 두 프로필 모두 thinking을 `high`로 설정했다. A는 **16.62초**, B는 **32.39초**에 같은 판정 테스트를 통과했고 도구 호출 ID 6개가 모두 결과와 일치했다. 각 프로필에서 1회 측정했다.
+Basalt Q6를 다시 실행했을 때 200,000토큰 도구 왕복을 통과했고 후속 응답은 241.0 tok/s였다. 서버 프로세스의 PSS를 17번 합산해 본 결과, 요청 직전 **27.47 GiB**에서 최대 **27.63 GiB**를 기록했다.
+
+같은 204,800토큰 서버 한도에서 OpenCode 2.4.4의 짧은 코딩 작업을 thinking `high`로 실행했다. A는 **16.62초**, Basalt Q6는 **17.35초**, llama.cpp Q6는 **32.39초**였고 모두 판정 테스트와 도구 검사를 통과했다. 각 프로필에서 1회 측정했다.
 
 ### 9,205토큰 입력과 OpenCode 작업
 
@@ -77,6 +81,8 @@ Python 3.11 이상이 필요하다. Basalt는 Linux 또는 WSL2에서 CUDA 13, C
 
 ## 서버 기동
 
+Basalt Q6 200K는 [영문 README의 빌드·변환 명령](README.md#start-a-server)으로 설치한다. Unsloth GGUF 원본은 `b`로 받으며, 변환한 팩은 모델 경로의 `q6-basalt`에 둔다. 원본과 변환 팩, 빌드 파일을 합해 NVMe 여유 공간 110 GiB를 권장한다.
+
 저장소를 받은 뒤 루트에서 실행한다. `fetch`는 선택한 모델만 내려받고 SHA-256을 검증한다. 모델 디렉터리를 지정할 때는 `fetch`와 `serve`에 같은 `--models` 경로를 넘긴다.
 
 **A · Basalt, Linux 또는 WSL2**
@@ -102,6 +108,8 @@ python recipe.py serve b --models E:/models/qwen4 --binary C:/tools/llama/llama-
 Linux용 `llama-server`에도 B 설정을 쓸 수 있다. Q4 대조군은 `b` 대신 `reference`를 지정한다. 별도 터미널에서 `python recipe.py check a`를 실행해 텍스트와 도구 호출을 확인한다. `a`는 실행한 프로필로 바꾼다. 전환할 때는 먼저 기존 서버를 `Ctrl+C`로 정지한다. Windows와 WSL에서 따로 실행한다면 양쪽에서 기존 서버가 종료됐는지 확인한다.
 
 ## OpenCode와 Hermes 연결
+
+T3 Code에서 Q6 200K를 쓰려면 `python recipe.py client q6-basalt opencode`로 만든 제공자 항목을 T3 Code의 OpenCode가 읽는 설정에 추가한다. 제공자 목록을 새로고침한 뒤 `qwen4-precision/qwen4-35b-a3b-ud-q6-k-basalt`를 선택한다.
 
 **OpenCode 2.4.4.** `python recipe.py client a opencode`로 설정을 출력한다. 별도 OpenCode 프로필에 저장하거나, 기존 설정에 해당 제공자만 추가한다. 제목 생성도 로컬에서 하려면 `model`과 `small_model`에 같은 로컬 모델을 지정한다.
 

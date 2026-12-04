@@ -2,11 +2,12 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [测试结果](#测试结果) · [启动服务](#启动服务)
 
-在本机运行 Qwen4，再通过 OpenAI 兼容接口接入 OpenCode、Hermes 或其他客户端。长输入和并发请求用 Basalt NVFP4，核对数学、坐标变换或状态机的结果时用 llama.cpp UD-Q6_K。两个配置都启用了图像输入和工具调用。每次只运行一个推理服务。
+在本机运行 Qwen4，通过 OpenAI 兼容接口接入 OpenCode、T3 Code 或 Hermes。并发请求和图像输入用 Basalt NVFP4，200,000 token 文本输入和工具调用用 Basalt UD-Q6_K。llama.cpp 配置用于对照测试。每次只运行一个推理服务。
 
 | 配置 | 运行方式 | 上下文总长度 | 端口 | 下载大小 |
 | --- | --- | ---: | ---: | ---: |
 | `a` | Basalt NVFP4、int8 KV、MTP 8 | 524,288 | 8093 | 42.3 GiB |
+| `q6-basalt` | Basalt UD-Q6_K、INT8 弹性 KV、纯文本 | 204,800 | 8094 | 48.3 GiB，转换文件另占 48.6 GiB |
 | `b` | llama.cpp UD-Q6_K、FP16 KV、MTP 1 | 65,536 | 8094 | 48.3 GiB |
 | `reference` | llama.cpp UD-Q4_K_XL、FP16 KV | 204,800 | 8091 | 33.7 GiB |
 
@@ -16,18 +17,21 @@
 
 ### 200,000 token 工具调用往返
 
-![Basalt NVFP4 和 llama.cpp UD-Q6_K 的首 token 延迟及工具调用往返耗时](assets/benchmark-200k.svg)
+![三种配置的 200K 首 token 延迟及工具调用往返耗时](assets/benchmark-200k.svg)
 
 | 配置 | 首 token | 冷缓存预填充 | 后续回复生成 | 工具往返 | 显存峰值 | 标记和工具 |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | A · NVFP4，int8 KV | 12.36 秒 | 16,455.8 tok/s | 242.1 tok/s | 14.33 秒 | 23,483 MiB | 3/3 · 通过 |
+| Basalt · UD-Q6_K，INT8 弹性 KV | 14.53 秒 | 13,968.3 tok/s | 216.9 tok/s | 16.76 秒 | 30,049 MiB | 3/3 · 通过 |
 | B · UD-Q6_K，Q8_0 KV | 94.43 秒 | 2,122.6 tok/s | 68.9 tok/s | 100.94 秒 | 29,970 MiB | 3/3 · 通过 |
 
-两台服务均使用单槽位、204,800 token 上下文，并关闭思考和推测解码。套用聊天模板后，两个 200,000 token 提示词逐字节相同。首次请求未命中缓存，生成了 54 token 的工具调用，参数中包含三个标记。后续请求复用了 200,053 token，返回了正确的回执，并达到 384 token 的输出上限。生成速度取自后续回复。显存为各次测试期间的整卡峰值。
+三个配置均使用单槽位、204,800 token 上下文，并关闭思考和推测解码。套用聊天模板后，200,000 token 提示词逐字节相同。首次请求未命中缓存，生成了 54 token 的工具调用，参数中包含三个标记。后续请求复用了 200,053 token，返回了正确的回执，并达到 384 token 的输出上限。生成速度取自后续回复。显存为各次测试期间的整卡峰值。
 
 B 将 PLE 表、视觉编码器以及第 37 至 39 层的路由专家放在 CPU。GPU 上的注意力 K/V 占 2,125 MiB，索引器另占 531.25 MiB。Q8_0 配置相同、所有专家留在 GPU 时，启动阶段占用 31,369 MiB。标准 `b` 配置的上下文上限为 65,536 token。下文 Q4 的 62.24 秒来自另一条提示词。
 
-在相同的 204,800 token 服务上限下，OpenCode 2.4.4 单独运行了一个短编程任务，思考级别设为 `high`。A 用时 **16.62 秒**，B 用时 **32.39 秒**。两组均通过相同的测试，六次工具调用的 ID 均与结果匹配。每组各测一次。
+Basalt Q6 再次通过 200,000 token 测试，后续回复为 241.0 tok/s。对服务进程树采样 17 次，PSS 合计从请求前的 **27.47 GiB** 升至峰值 **27.63 GiB**。
+
+在相同的 204,800 token 服务上限下，OpenCode 2.4.4 用 `high` 思考级别单独运行短编程任务。A 用时 **16.62 秒**，Basalt Q6 用时 **17.35 秒**，llama.cpp Q6 用时 **32.39 秒**。三组均通过测试和工具调用检查，每组各测一次。
 
 ### 9,205 token 输入与 OpenCode 任务
 
@@ -77,6 +81,8 @@ A 每层的 256 个专家都在 GPU 上，接受了 252 个 MTP 草稿 token 中
 
 ## 启动服务
 
+安装 Basalt Q6 200K 时，使用[英文 README 中的构建与转换命令](README.md#start-a-server)。用 `b` 下载 Unsloth GGUF 原始文件，转换结果放入模型目录的 `q6-basalt` 子目录。预留 110 GiB NVMe 空间用于原始文件、转换文件和构建。
+
 克隆仓库后，在仓库根目录执行下面的命令。`fetch` 只下载所选配置的文件，并校验 SHA-256。若用 `--models` 指定模型目录，下载和启动时都要使用同一个路径。
 
 **A · Basalt，Linux 或 WSL2**
@@ -102,6 +108,8 @@ python recipe.py serve b --models E:/models/qwen4 --binary C:/tools/llama/llama-
 Linux 版 `llama-server` 也能使用 B 配置。运行 Q4 对照组时，把 `b` 换成 `reference`。另开终端运行 `python recipe.py check a`，把 `a` 换成当前配置，检查文本生成和工具调用。切换配置前用 `Ctrl+C` 停止当前服务。若分别在 Windows 和 WSL 中启动，请确认另一侧的服务也已退出。
 
 ## 接入客户端
+
+在 T3 Code 中使用 Q6 200K 时，运行 `python recipe.py client q6-basalt opencode` 生成提供方配置，将其添加到 T3 Code 所用的 OpenCode 配置。刷新提供方列表后，选择 `qwen4-precision/qwen4-35b-a3b-ud-q6-k-basalt`。
 
 **OpenCode 2.4.4。** 运行 `python recipe.py client a opencode` 生成配置。可以保存为独立配置，也可以只将其中的提供方合并到现有配置。若会话标题也要在本地生成，将 `model` 和 `small_model` 指向同一个本地模型。
 

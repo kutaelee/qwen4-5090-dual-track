@@ -48,6 +48,24 @@
       }
     ]
   },
+  "q6-basalt": {
+    "engine": "Basalt PR #1258",
+    "engine_commit": "768f00f88fa1b2ccad372e5e658d3cd02ee2f632",
+    "conversion_source": "b",
+    "converter_commit": "4dbca9ceb6e9578f4a7b2d20bc2d9c5a25036694",
+    "model": "qwen4-35b-a3b-ud-q6-k-basalt",
+    "port": 8094,
+    "context": 204800,
+    "input": 200000,
+    "output": 4096,
+    "files": [
+      {
+        "name": "Qwen4-35B-A3B-UD-Q6_K-trunk.basalt",
+        "bytes": 52147588929,
+        "sha256": "fb5823406a436070f4f099bfb696d04b3f4ae8b79d012d4ab8b71317bf7e5e23"
+      }
+    ]
+  },
   "reference": {
     "repository": "unsloth/Qwen4-35B-A3B-GGUF",
     "revision": "a1d33fca9a3f7cab8a959f600ff3afb9a02d3aa3",

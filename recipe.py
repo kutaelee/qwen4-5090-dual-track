@@ -13,7 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 MODELS = json.loads((ROOT / "models.json").read_text(encoding="utf-8"))
-PROVIDERS = {"a": "qwen4-basalt", "b": "qwen4-precision", "reference": "qwen4-local"}
+PROVIDERS = {"a": "qwen4-basalt", "b": "qwen4-precision", "q6-basalt": "qwen4-precision", "reference": "qwen4-local"}
+BASALT_TRACKS = {"a", "q6-basalt"}
 
 
 def artifact_paths(track, directory):
@@ -51,16 +52,18 @@ def basalt_config(model, weights, matched_200k=False):
         }],
         "server": {"host": "127.0.0.1", "port": model["port"]},
     }
-    if matched_200k:
+    if matched_200k or "conversion_source" in model:
         config["engine"]["spec"] = 0
         del config["engine"]["relaxed-drafting"]
         config["models"][0].update({"max-context": 204800, "max-running": 1, "vision": "off"})
+    if "conversion_source" in model:
+        config["engine"]["vram-reserve-mib"] = 2048
     return config
 
 
 def command(track, binary, files, config, matched_200k=False):
     model = MODELS[track]
-    if track == "a":
+    if track in BASALT_TRACKS:
         return [str(binary), "serve", "--config", str(config)]
     context = 204800 if matched_200k else model["context"]
     kv = "q8_0" if matched_200k and track == "b" else "f16"
@@ -112,14 +115,15 @@ def exclusive_server():
 
 def serve(args, directory):
     files = artifact_paths(args.track, directory)
-    config = basalt_config(MODELS[args.track], files[0], args.matched_200k) if args.track == "a" else None
+    config = basalt_config(MODELS[args.track], files[0], args.matched_200k) if args.track in BASALT_TRACKS else None
     if args.print_command:
         launch = command(args.track, args.binary, files, "basalt.json", args.matched_200k)
         print(json.dumps({"argv": launch, "config": config}, indent=2))
         return
     for path, item in zip(files, MODELS[args.track]["files"], strict=True):
         if not path.is_file() or path.stat().st_size != item["bytes"]:
-            raise SystemExit(f"Missing or incomplete file: {path}. Run fetch for this track.")
+            hint = "Run convert-q6.py to build the pack." if args.track == "q6-basalt" else "Run fetch for this track."
+            raise SystemExit(f"Missing or incomplete file: {path}. {hint}")
     with exclusive_server(), tempfile.TemporaryDirectory(prefix="qwen4-") as work:
         path = Path(work) / "basalt.json"
         if config:
@@ -167,10 +171,10 @@ def client(track, target, matched_200k=False):
                 "options": {"baseURL": endpoint, "apiKey": "local-only"},
                 "models": {selection: {
                     "name": selection, "tool_call": True, "reasoning": track != "reference",
-                    "modalities": {"input": ["text"] if track == "reference" or matched_200k else ["text", "image"],
+                    "modalities": {"input": ["text"] if track in {"reference", "q6-basalt"} or matched_200k else ["text", "image"],
                                    "output": ["text"]},
                     "options": options,
-                    "limit": {"context": context, "input": 200000 if track == "reference" or matched_200k else context - output,
+                    "limit": {"context": context, "input": 200000 if matched_200k or track == "reference" else model.get("input", context - output),
                               "output": output},
                 }},
             }},
@@ -183,7 +187,8 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     for action in ("fetch", "serve", "client", "check"):
         sub = actions.add_parser(action)
-        sub.add_argument("track", choices=MODELS)
+        sub.add_argument("track", choices=tuple(track for track in MODELS
+                                                if action != "fetch" or "conversion_source" not in MODELS[track]))
         if action in ("fetch", "serve"):
             sub.add_argument("--models", type=Path, default=ROOT / ".models", help="Model directory on an NVMe SSD")
         if action == "serve":
