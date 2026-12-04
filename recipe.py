@@ -34,8 +34,8 @@ def fetch(track, directory):
         print(f"{digest}  {path}", flush=True)
 
 
-def basalt_config(model, weights):
-    return {
+def basalt_config(model, weights, matched_200k=False):
+    config = {
         "version": 2,
         "engine": {
             "resident-experts": True, "spec": 8, "prefill": "auto", "relaxed-drafting": 0.5,
@@ -51,17 +51,31 @@ def basalt_config(model, weights):
         }],
         "server": {"host": "127.0.0.1", "port": model["port"]},
     }
+    if matched_200k:
+        config["engine"]["spec"] = 0
+        del config["engine"]["relaxed-drafting"]
+        config["models"][0].update({"max-context": 204800, "max-running": 1, "vision": "off"})
+    return config
 
 
-def command(track, binary, files, config):
+def command(track, binary, files, config, matched_200k=False):
     model = MODELS[track]
     if track == "a":
         return [str(binary), "serve", "--config", str(config)]
+    context = 204800 if matched_200k else model["context"]
+    kv = "q8_0" if matched_200k and track == "b" else "f16"
     launch = [str(binary), "-m", str(files[0]), "--alias", model["model"], "--host", "127.0.0.1",
-              "--port", str(model["port"]), "--jinja", "-np", "1", "-fa", "on", "-c", str(model["context"]),
+              "--port", str(model["port"]), "--jinja", "-np", "1", "-fa", "on", "-c", str(context),
               "--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU",
-              "--cache-type-k", "f16", "--cache-type-v", "f16", "--no-context-shift",
+              "--cache-type-k", kv, "--cache-type-v", kv, "--no-context-shift",
               "--offline", "--log-timestamps", "--log-verbosity", "4"]
+    if matched_200k:
+        launch += ["-ngl", "999", "--fit", "off", "--ubatch-size", "128",
+                   "--reasoning", "auto", "--reasoning-effort", "high"]
+        if track == "b":
+            return launch + ["--mmproj", str(files[2]), "--no-mmproj-offload",
+                             "-ot", r"blk\.3[7-9]\.ffn_.*_exps\.=CPU"]
+        return launch + ["--no-mmproj"]
     if track == "b":
         return launch + ["--mmproj", str(files[2]), "--fit", "on", "--fit-target", "1800", "--ubatch-size", "256",
                          "--spec-type", "draft-mtp", "--spec-draft-n-max", "1", "--reasoning", "auto",
@@ -98,9 +112,10 @@ def exclusive_server():
 
 def serve(args, directory):
     files = artifact_paths(args.track, directory)
-    config = basalt_config(MODELS[args.track], files[0]) if args.track == "a" else None
+    config = basalt_config(MODELS[args.track], files[0], args.matched_200k) if args.track == "a" else None
     if args.print_command:
-        print(json.dumps({"argv": command(args.track, args.binary, files, "basalt.json"), "config": config}, indent=2))
+        launch = command(args.track, args.binary, files, "basalt.json", args.matched_200k)
+        print(json.dumps({"argv": launch, "config": config}, indent=2))
         return
     for path, item in zip(files, MODELS[args.track]["files"], strict=True):
         if not path.is_file() or path.stat().st_size != item["bytes"]:
@@ -109,7 +124,7 @@ def serve(args, directory):
         path = Path(work) / "basalt.json"
         if config:
             path.write_text(json.dumps(config), encoding="utf-8")
-        launch = command(args.track, args.binary, files, path)
+        launch = command(args.track, args.binary, files, path, args.matched_200k)
         child = subprocess.Popen(launch, cwd=ROOT)
         try:
             raise SystemExit(child.wait())
@@ -125,15 +140,17 @@ def serve(args, directory):
                     child.wait()
 
 
-def client(track, target):
+def client(track, target, matched_200k=False):
     model = MODELS[track]
     endpoint = f'http://127.0.0.1:{model["port"]}/v1'
     selection = model["model"]
     effort = "off" if track == "reference" else "high"
+    context = 204800 if matched_200k else model["context"]
+    output = 4096 if matched_200k else model["output"]
     if target == "hermes":
         # JSON is valid YAML. This snippet can be merged into an isolated Hermes profile.
         setting = {"model": {"default": selection, "provider": "custom", "base_url": endpoint,
-                             "api_key": "local-only", "context_length": model["context"]},
+                             "api_key": "local-only", "context_length": context},
                    "agent": {"reasoning_effort": "none" if track == "reference" else effort},
                    "fallback_providers": []}
     else:
@@ -150,10 +167,11 @@ def client(track, target):
                 "options": {"baseURL": endpoint, "apiKey": "local-only"},
                 "models": {selection: {
                     "name": selection, "tool_call": True, "reasoning": track != "reference",
-                    "modalities": {"input": ["text"] if track == "reference" else ["text", "image"], "output": ["text"]},
+                    "modalities": {"input": ["text"] if track == "reference" or matched_200k else ["text", "image"],
+                                   "output": ["text"]},
                     "options": options,
-                    "limit": {"context": model["context"], "input": 200000 if track == "reference" else model["context"] - model["output"],
-                              "output": model["output"]},
+                    "limit": {"context": context, "input": 200000 if track == "reference" or matched_200k else context - output,
+                              "output": output},
                 }},
             }},
         }
@@ -171,8 +189,10 @@ def main():
         if action == "serve":
             sub.add_argument("--binary", type=Path, required=True)
             sub.add_argument("--print-command", action="store_true")
+            sub.add_argument("--matched-200k", action="store_true", help="Use the single-slot 200K benchmark settings")
         if action == "client":
             sub.add_argument("target", choices=("opencode", "hermes"))
+            sub.add_argument("--matched-200k", action="store_true", help="Use the 200K benchmark server's limits")
 
     args = parser.parse_args()
     if args.action == "fetch":
@@ -181,7 +201,7 @@ def main():
         args.binary = args.binary.resolve()
         serve(args, args.models.resolve())
     elif args.action == "client":
-        client(args.track, args.target)
+        client(args.track, args.target, args.matched_200k)
     else:
         from benchmark import api_check
 

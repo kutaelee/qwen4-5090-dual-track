@@ -14,6 +14,23 @@ The context column includes the response. Profile A exposes up to four concurren
 
 ## Benchmarks
 
+### 200,000-token tool round trip
+
+![Time to first token and total tool round trip on Basalt NVFP4 and llama.cpp UD-Q6_K](assets/benchmark-200k.svg)
+
+| Profile | First token | Cold prefill | Reply decode | Round trip | Peak VRAM | Markers and tool |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| A · NVFP4, int8 KV | 12.36 s | 16,455.8 tok/s | 242.1 tok/s | 14.33 s | 23,483 MiB | 3/3 · passed |
+| B · UD-Q6_K, Q8_0 KV | 94.43 s | 2,122.6 tok/s | 68.9 tok/s | 100.94 s | 29,970 MiB | 3/3 · passed |
+
+Both servers ran one slot at 204,800 context with thinking and drafting off. The rendered 200,000-token prompts were byte-identical. The first request had zero cache hits and produced a 54-token tool call with three reference codes. The reply reused 200,053 tokens, returned the expected receipt and reached the 384-token output limit. Decode is measured on that reply. VRAM is the whole-device peak during each validation run.
+
+B kept the PLE table, vision encoder and routed experts from layers 37–39 on the CPU. Its GPU cache used 2,125 MiB for attention K/V and another 531.25 MiB for the indexer. Before the expert offload, the same Q8_0 setup reached 31,369 MiB at startup. The standard `b` profile remains at 65,536 context. Q4's 62.24 s result below used a different prompt.
+
+At the same 204,800-token server limit, OpenCode 2.4.4 ran a separate short coding task with high thinking. A took **16.62 s** and B took **32.39 s**. Both passed the same tests and returned matching results for all six tool calls. These times are from one run per profile.
+
+### 9,205-token input and OpenCode task
+
 ![Decode throughput and OpenCode task time for Q4 200K, Basalt NVFP4 and llama.cpp UD-Q6_K](assets/benchmark.svg)
 
 A retrieved all three markers from **500,016 input tokens in 33.44 s** with an empty cache. A separate **500,001-token tool round trip finished in 34.60 s**, including the reply after the tool result. All three profiles passed the same OpenCode task. The task times are from one run per profile.
@@ -95,6 +112,17 @@ To try A from Bash without editing a config file, run `OPENCODE_CONFIG_CONTENT="
 Other OpenAI-compatible clients can use the same endpoint and model ID. If a Windows client reaches a WSL server, verify the loopback address from Windows before editing the client configuration.
 
 ## Reproduce the benchmarks
+
+For the 200,000-token tool test, add `--matched-200k` to the `recipe.py serve` command. Start `a` first. Stop it before starting `b`. Pass the same fixture file to both tests. If A runs in WSL, put the fixture on a path accessible from both systems.
+
+```sh
+python benchmark.py a --matched-200k fixture-200k.json --output a-200k.json
+python benchmark.py b --matched-200k fixture-200k.json --output b-200k.json
+```
+
+To connect OpenCode to the 200K test server, generate its profile with `python recipe.py client b opencode --matched-200k`. Replace `b` with `a` for Basalt or `opencode` with `hermes` for Hermes Agent.
+
+For the shorter checks and A's 500K run, use the standard server settings.
 
 ```sh
 python benchmark.py a --parallel --long 200000 --long 500000

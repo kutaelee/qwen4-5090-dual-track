@@ -14,6 +14,23 @@
 
 ## 测试结果
 
+### 200,000 token 工具调用往返
+
+![Basalt NVFP4 和 llama.cpp UD-Q6_K 的首 token 延迟及工具调用往返耗时](assets/benchmark-200k.svg)
+
+| 配置 | 首 token | 冷缓存预填充 | 后续回复生成 | 工具往返 | 显存峰值 | 标记和工具 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| A · NVFP4，int8 KV | 12.36 秒 | 16,455.8 tok/s | 242.1 tok/s | 14.33 秒 | 23,483 MiB | 3/3 · 通过 |
+| B · UD-Q6_K，Q8_0 KV | 94.43 秒 | 2,122.6 tok/s | 68.9 tok/s | 100.94 秒 | 29,970 MiB | 3/3 · 通过 |
+
+两台服务均使用单槽位、204,800 token 上下文，并关闭思考和推测解码。套用聊天模板后，两个 200,000 token 提示词逐字节相同。首次请求未命中缓存，生成了 54 token 的工具调用，参数中包含三个标记。后续请求复用了 200,053 token，返回了正确的回执，并达到 384 token 的输出上限。生成速度取自后续回复。显存为各次测试期间的整卡峰值。
+
+B 将 PLE 表、视觉编码器以及第 37 至 39 层的路由专家放在 CPU。GPU 上的注意力 K/V 占 2,125 MiB，索引器另占 531.25 MiB。Q8_0 配置相同、所有专家留在 GPU 时，启动阶段占用 31,369 MiB。标准 `b` 配置的上下文上限为 65,536 token。下文 Q4 的 62.24 秒来自另一条提示词。
+
+在相同的 204,800 token 服务上限下，OpenCode 2.4.4 单独运行了一个短编程任务，思考级别设为 `high`。A 用时 **16.62 秒**，B 用时 **32.39 秒**。两组均通过相同的测试，六次工具调用的 ID 均与结果匹配。每组各测一次。
+
+### 9,205 token 输入与 OpenCode 任务
+
 ![Q4 200K、Basalt NVFP4 和 llama.cpp UD-Q6_K 的生成速度及 OpenCode 任务耗时](assets/benchmark.svg)
 
 A 在没有复用缓存的情况下，用 **33.44 秒**找回了 **500,016 个输入 token** 中的全部三个标记。另一次 **500,001 token 的工具调用往返耗时 34.60 秒**。三个配置都通过了同一项 OpenCode 任务，每个配置测试一次。
@@ -95,6 +112,17 @@ Linux 版 `llama-server` 也能使用 B 配置。运行 Q4 对照组时，把 `b
 其他 OpenAI 兼容客户端也可以使用同一接口地址和模型 ID。Windows 客户端连接 WSL 服务时，先在 Windows 侧确认环回地址可以访问。
 
 ## 复现测试
+
+进行 200,000 token 工具测试时，在 `recipe.py serve` 命令中加上 `--matched-200k`。先启动 `a`，停止后再启动 `b`。两次测试使用同一个输入文件。如果 A 在 WSL 中运行，请把文件放在两个系统都能访问的位置。
+
+```sh
+python benchmark.py a --matched-200k fixture-200k.json --output a-200k.json
+python benchmark.py b --matched-200k fixture-200k.json --output b-200k.json
+```
+
+要将 OpenCode 接入 200K 测试服务，运行 `python recipe.py client b opencode --matched-200k` 生成配置。使用 Basalt 时将 `b` 改成 `a`，使用 Hermes Agent 时将 `opencode` 改成 `hermes`。
+
+短输入测试和 A 的 500K 测试使用默认服务配置。
 
 ```sh
 python benchmark.py a --parallel --long 200000 --long 500000

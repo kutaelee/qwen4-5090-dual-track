@@ -2,6 +2,7 @@
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import random
 import time
@@ -12,6 +13,18 @@ from recipe import MODELS
 
 
 MARKERS = ["EB7Q-91RW", "CJ4X-28LK", "PM2H-65SB"]
+MATCHED_TOKENS = 200000
+MATCHED_RECEIPT = "MATCHED-QWEN4-200K-207"
+MATCHED_INSTRUCTION = (
+    "Call check_codes once with all three reference codes in order. Once the tool responds, "
+    "write the exact receipt on the first line. Then write a detailed 20-item checklist for a software release."
+)
+CODE_TOOLS = [{"type": "function", "function": {
+    "name": "check_codes", "description": "Check three reference codes and return a receipt.",
+    "parameters": {"type": "object", "required": ["codes"], "properties": {
+        "codes": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3},
+    }},
+}}]
 ANSWERS = {"rotation": [-2, 4], "state": "RUNNING", "checksum": (27 * 39 + 17) % 67}
 ACCURACY = (
     'Return a JSON object with exactly these keys: rotation, state, checksum. '
@@ -51,7 +64,7 @@ def common_input(size=8192):
     )
 
 
-def completion(profile, messages, *, max_tokens=384, effort="off", stream=False, **extra):
+def completion(profile, messages, *, max_tokens=384, effort="off", stream=False, timeout=360, **extra):
     request = {"model": profile["model"], "messages": messages, "seed": 4831, "temperature": 1.0,
                "top_p": 0.95, "top_k": 20, "cache_prompt": False, "max_tokens": max_tokens,
                "reasoning_effort": effort, "stream": stream, **extra}
@@ -63,8 +76,8 @@ def completion(profile, messages, *, max_tokens=384, effort="off", stream=False,
     request["stream_options"] = {"include_usage": True}
     started = time.perf_counter()
     first = None
-    text, usage, timings = [], {}, {}
-    with body(profile, "/v1/chat/completions", request) as response:
+    text, usage, timings, calls, finish = [], {}, {}, {}, None
+    with body(profile, "/v1/chat/completions", request, timeout=timeout) as response:
         for line in response:
             if not line.startswith(b"data: {"):
                 continue
@@ -74,14 +87,28 @@ def completion(profile, messages, *, max_tokens=384, effort="off", stream=False,
             usage = part.get("usage") or usage
             timings = part.get("timings") or timings
             for choice in part["choices"]:
-                content = choice.get("delta", {}).get("content") or ""
-                if first is None and content:
+                delta = choice.get("delta", {})
+                content = delta.get("content") or ""
+                for part in delta.get("tool_calls") or []:
+                    call = calls.setdefault(part.get("index", 0), {
+                        "id": "", "type": "function", "function": {"name": "", "arguments": ""},
+                    })
+                    call["id"] = part.get("id") or call["id"]
+                    for key, value in part.get("function", {}).items():
+                        call["function"][key] += value
+                thoughts = delta.get("reasoning_content") or delta.get("reasoning")
+                if first is None and (content or (extra.get("tools") and (calls or thoughts))):
                     first = time.perf_counter()
                 text.append(content)
-    locations = ["".join(text).find(marker) for marker in MARKERS]
-    return {"wall_s": time.perf_counter() - started, "ttft_s": first - started if first else None,
-            "markers": locations[0] >= 0 and locations[0] < locations[1] < locations[2],
-            "usage": usage, "timings": timings}
+                finish = choice.get("finish_reason") or finish
+    content = "".join(text)
+    locations = [content.find(marker) for marker in MARKERS]
+    result = {"wall_s": time.perf_counter() - started, "ttft_s": first - started if first else None,
+              "markers": locations[0] >= 0 and locations[0] < locations[1] < locations[2],
+              "usage": usage, "timings": timings}
+    if extra.get("tools"):
+        result.update(content=content, finish=finish, tool_calls=list(calls.values()))
+    return result
 
 
 def tool_check(profile):
@@ -148,12 +175,7 @@ def calibrate(profile, target, tools=None):
 
 
 def long_tool(profile, target):
-    tools = [{"type": "function", "function": {
-        "name": "check_codes", "description": "Check three reference codes and return a receipt.",
-        "parameters": {"type": "object", "required": ["codes"], "properties": {
-            "codes": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3},
-        }},
-    }}]
+    tools = CODE_TOOLS
     messages, count = calibrate(profile, target, tools)
     started = time.perf_counter()
     first = completion(profile, messages, max_tokens=2048, effort="high", tools=tools)
@@ -177,21 +199,83 @@ def long_tool(profile, target):
     return result
 
 
+def matched_prompt(profile, fixture):
+    def render(corpus, padding=0):
+        messages = user(corpus + "\nArchive padding:" + " x" * padding + "\n" + MATCHED_INSTRUCTION)
+        reply = request_json(profile, "/apply-template", {"messages": messages, "tools": CODE_TOOLS,
+                             "reasoning_effort": "off", "chat_template_kwargs": {"enable_thinking": False}})
+        tokenized = request_json(profile, "/tokenize", {"content": reply["prompt"], "parse_special": True})
+        return messages, reply["prompt"], len(tokenized["tokens"])
+
+    if fixture.exists():
+        corpus = json.loads(fixture.read_text(encoding="utf-8"))["corpus"]
+    else:
+        size = round((MATCHED_TOKENS - 200) / 1.12)
+        for _ in range(6):
+            corpus = common_input(size).rsplit("\n", 1)[0]
+            _, _, count = render(corpus)
+            if MATCHED_TOKENS - 1000 <= count <= MATCHED_TOKENS - 30:
+                break
+            size += round((MATCHED_TOKENS - 200 - count) / 1.12)
+        else:
+            raise RuntimeError(f"Could not prepare the common corpus. Last count: {count}.")
+        fixture.write_text(json.dumps({"corpus": corpus, "words": size}, indent=2) + "\n", encoding="utf-8")
+
+    padding = 0
+    for _ in range(6):
+        messages, rendered, count = render(corpus, padding)
+        if count == MATCHED_TOKENS:
+            details = {"input_tokens": count, "padding_words": padding,
+                       "shared_corpus_sha256": hashlib.sha256(corpus.encode()).hexdigest(),
+                       "rendered_prompt_sha256": hashlib.sha256(rendered.encode()).hexdigest()}
+            return messages, details
+        padding += MATCHED_TOKENS - count
+        if padding < 0:
+            break
+    raise RuntimeError(f"Could not align the common input to {MATCHED_TOKENS} tokens. Last count: {count}.")
+
+
+def matched_roundtrip(profile, fixture):
+    messages, details = matched_prompt(profile, fixture)
+    options = {"stream": True, "temperature": 0, "tools": CODE_TOOLS, "timeout": 900}
+    first = completion(profile, messages, **options)
+    usage = first["usage"]
+    if usage["prompt_tokens"] != MATCHED_TOKENS or usage.get("prompt_tokens_details", {}).get("cached_tokens", 0):
+        raise RuntimeError(f"Expected a cold {MATCHED_TOKENS}-token input. Server usage: {usage}.")
+
+    result = {"input": details, "initial": first, "passed": False}
+    if first["finish"] != "tool_calls" or len(first["tool_calls"]) != 1:
+        return result
+    call = first["tool_calls"][0]
+    if not call["id"] or call["function"]["name"] != "check_codes" or json.loads(call["function"]["arguments"]) != {"codes": MARKERS}:
+        return result
+    messages += [{"role": "assistant", "content": first["content"], "tool_calls": [call]},
+                 {"role": "tool", "tool_call_id": call["id"], "content": f"Receipt: {MATCHED_RECEIPT}"}]
+    final = completion(profile, messages, cache_prompt=True, **options)
+    result.update(final=final, passed=MATCHED_RECEIPT in final["content"] and not final["tool_calls"])
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("track", choices=MODELS)
     parser.add_argument("--long", action="append", default=[], type=int, help="Target input tokens, measured by the server tokenizer")
     parser.add_argument("--parallel", action="store_true", help="Issue two simultaneous requests")
     parser.add_argument("--long-tool", type=int, help="Run a dedicated long-input tool round trip on A")
+    parser.add_argument("--matched-200k", type=Path, metavar="FIXTURE", help="Use or create a shared 200K tool fixture")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     profile = MODELS[args.track]
+    if args.matched_200k and (args.long or args.parallel or args.long_tool is not None):
+        parser.error("Run the matched 200K tool trial by itself.")
     if any(length < 8192 or length + 128 >= profile["context"] for length in args.long):
         parser.error("Long input must leave room for the generated response within the server context.")
     if args.long_tool is not None and (args.track != "a" or args.long_tool < 8192 or args.long_tool + 3000 >= profile["context"]):
         parser.error("The long tool check needs profile A and 3000 tokens of headroom.")
 
-    if args.long_tool:
+    if args.matched_200k:
+        rows = {"model": profile["model"], "matched_200k": matched_roundtrip(profile, args.matched_200k)}
+    elif args.long_tool:
         rows = {"model": profile["model"], "long_tool_roundtrip": long_tool(profile, args.long_tool)}
     else:
         rows = {"model": profile["model"], "common": completion(profile, user(common_input()), stream=True),
@@ -215,6 +299,8 @@ def main():
     if args.output:
         args.output.write_text(document, encoding="utf-8")
     print(document, end="")
+    if args.matched_200k and not rows["matched_200k"]["passed"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,23 @@ Qwen4를 로컬에서 실행하고 OpenCode, Hermes 또는 OpenAI 호환 클라�
 
 ## 벤치마크
 
+### 200,000토큰 도구 왕복
+
+![Basalt NVFP4와 llama.cpp UD-Q6_K의 첫 토큰 지연과 도구 왕복 시간](assets/benchmark-200k.svg)
+
+| 프로필 | 첫 토큰 | 콜드 프리필 | 후속 응답 생성 | 도구 왕복 | VRAM 피크 | 표식과 도구 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| A · NVFP4, int8 KV | 12.36초 | 16,455.8 tok/s | 242.1 tok/s | 14.33초 | 23,483 MiB | 3/3 · 통과 |
+| B · UD-Q6_K, Q8_0 KV | 94.43초 | 2,122.6 tok/s | 68.9 tok/s | 100.94초 | 29,970 MiB | 3/3 · 통과 |
+
+두 서버 모두 한도 204,800토큰, 슬롯 1개로 실행하고 thinking과 추측 디코딩을 껐다. 채팅 템플릿을 적용한 200,000토큰 프롬프트가 바이트 단위까지 일치했다. 첫 요청은 캐시를 재사용하지 않았고, 세 표식을 인자로 담은 54토큰 도구 호출을 반환했다. 후속 응답은 200,053토큰을 재사용하고 올바른 영수증을 반환한 뒤 출력 한도 384토큰에 도달했다. 생성 속도는 이 후속 응답에서 측정했다. VRAM은 각 검증 중 GPU 전체 피크다.
+
+B는 PLE 테이블, 비전 인코더, 37~39번 층의 라우팅 엑스퍼트를 CPU에 뒀다. GPU에는 어텐션 K/V 2,125 MiB와 인덱서 531.25 MiB가 잡혔다. 같은 Q8_0 설정에서 엑스퍼트를 GPU에 모두 둔 경우 기동 시 31,369 MiB를 사용했다. `b` 기본 프로필의 한도는 65,536토큰이다. 아래 Q4의 62.24초는 다른 프롬프트로 측정했다.
+
+같은 204,800토큰 서버 한도에서 OpenCode 2.4.4로 짧은 코딩 작업을 따로 실행했다. 두 프로필 모두 thinking을 `high`로 설정했다. A는 **16.62초**, B는 **32.39초**에 같은 판정 테스트를 통과했고 도구 호출 ID 6개가 모두 결과와 일치했다. 각 프로필에서 1회 측정했다.
+
+### 9,205토큰 입력과 OpenCode 작업
+
 ![Q4 200K, Basalt NVFP4, llama.cpp UD-Q6_K의 생성 속도와 OpenCode 작업 시간](assets/benchmark.svg)
 
 A는 캐시 재사용 없이 **500,016토큰** 입력에서 표식 세 개를 **33.44초**에 찾았다. 별도의 **500,001토큰 도구 왕복은 34.60초**에 마쳤다. 세 프로필 모두 같은 OpenCode 작업을 통과했다. 작업 시간은 프로필당 1회 측정값이다.
@@ -95,6 +112,17 @@ Bash에서 설정 파일을 편집하지 않고 A를 써 보려면 `OPENCODE_CON
 다른 OpenAI 호환 클라이언트도 같은 주소와 모델 ID를 사용한다. Windows 클라이언트에서 WSL 서버로 연결할 때는 먼저 Windows 쪽에서 루프백 주소에 접근할 수 있는지 확인한다.
 
 ## 측정 재현
+
+200,000토큰 도구 검증에는 `recipe.py serve` 명령에 `--matched-200k`를 추가한다. `a`를 먼저 실행하고 종료한 뒤 `b`를 실행한다. 두 테스트에 같은 입력 파일을 넘긴다. A를 WSL에서 실행한다면 양쪽에서 접근할 수 있는 경로에 입력 파일을 둔다.
+
+```sh
+python benchmark.py a --matched-200k fixture-200k.json --output a-200k.json
+python benchmark.py b --matched-200k fixture-200k.json --output b-200k.json
+```
+
+200K 테스트 서버에 OpenCode를 연결할 때는 `python recipe.py client b opencode --matched-200k`로 설정을 출력한다. Basalt를 쓸 때는 `b`를 `a`로, Hermes Agent를 쓸 때는 `opencode`를 `hermes`로 바꾼다.
+
+짧은 검증과 A의 500K 검증에는 기본 서버 설정을 사용한다.
 
 ```sh
 python benchmark.py a --parallel --long 200000 --long 500000
