@@ -1,0 +1,124 @@
+{
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "gpu_memory_mib": 32607,
+    "host_ram_gb": 128,
+    "runtime": "Ubuntu under WSL2"
+  },
+  "profile": {
+    "engine_commit": "c4beef52cc8b6f3e45e8ce0faedee0588e83eaf2",
+    "model_revision": "3d7ac37200e3fd38219cca163f1fd4c3261b807d",
+    "weights_sha256": "713ac2fbcf8e6a97d252fa55feba7a2c21fd347e4c315ddcbc547cddcd8f646c",
+    "context": 368640,
+    "client_input_limit": 350000,
+    "slots": 1,
+    "kv": "int8",
+    "ple_io": "ram",
+    "drafter": "dflash2",
+    "spec": 8,
+    "reasoning_effort": "high",
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20
+  },
+  "open_code": {
+    "version": "2.4.4",
+    "trials_per_configuration": 1,
+    "previous": {
+      "wall_s": 16.618913499987684,
+      "drafting": "off",
+      "tests_passed": true,
+      "tool_exchange_passed": true
+    },
+    "current": {
+      "wall_s": 6.354294799966738,
+      "drafting": "dflash2",
+      "tests_passed": true,
+      "tool_exchange_passed": true
+    }
+  },
+  "long_test": {
+    "markers_correct": 3,
+    "tool_roundtrip_passed": true,
+    "same_conversation_vision_passed": true,
+    "cold_request": {
+      "usage": {
+        "prompt_tokens": 349996,
+        "completion_tokens": 69,
+        "total_tokens": 350065,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "wall_s": 12.414207899942994,
+      "ttft_s": 12.105382399982773,
+      "finish": "tool_calls",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 349996,
+        "prompt_ms": 11788.4,
+        "prompt_per_token_ms": 0.034,
+        "prompt_per_second": 29689.9,
+        "predicted_n": 69,
+        "predicted_ms": 129.6,
+        "predicted_per_token_ms": 1.878,
+        "predicted_per_second": 532.4,
+        "draft_n": 75,
+        "draft_n_accepted": 49
+      }
+    },
+    "tool_reply": {
+      "usage": {
+        "prompt_tokens": 350093,
+        "completion_tokens": 24,
+        "total_tokens": 350117,
+        "prompt_tokens_details": {
+          "cached_tokens": 350064
+        }
+      },
+      "wall_s": 0.09573199995793402,
+      "ttft_s": 0.062022299971431494,
+      "finish": "stop",
+      "timings": {
+        "cache_n": 350064,
+        "prompt_n": 29,
+        "prompt_ms": 29.1,
+        "prompt_per_token_ms": 1.003,
+        "prompt_per_second": 996.6,
+        "predicted_n": 24,
+        "predicted_ms": 30.0,
+        "predicted_per_token_ms": 1.25,
+        "predicted_per_second": 800.0,
+        "draft_n": 19,
+        "draft_n_accepted": 19
+      }
+    },
+    "image_followup": {
+      "usage": {
+        "prompt_tokens": 350232,
+        "completion_tokens": 13,
+        "total_tokens": 350245,
+        "prompt_tokens_details": {
+          "cached_tokens": 350116
+        }
+      },
+      "wall_s": 0.24393070000223815,
+      "ttft_s": 0.2131125999148935,
+      "finish": "stop",
+      "timings": {
+        "cache_n": 350116,
+        "prompt_n": 116,
+        "prompt_ms": 81.4,
+        "prompt_per_token_ms": 0.702,
+        "prompt_per_second": 1425.1,
+        "predicted_n": 13,
+        "predicted_ms": 24.0,
+        "predicted_per_token_ms": 1.846,
+        "predicted_per_second": 541.7,
+        "draft_n": 13,
+        "draft_n_accepted": 8
+      }
+    },
+    "whole_gpu_peak_mib": 27019
+  }
+}

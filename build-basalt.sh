@@ -4,7 +4,12 @@ set -euo pipefail
 origin=https://github.com/jesdga95/basalt.git
 profile=${2:-a}
 case "$profile" in
-    a|converter)
+    a)
+        commit=c4beef52cc8b6f3e45e8ce0faedee0588e83eaf2
+        ref=$commit
+        source_dir=${1:-"$HOME/.cache/qwen4-5090/basalt-dflash2"}
+        ;;
+    a-mtp|converter)
         commit=4dbca9ceb6e9578f4a7b2d20bc2d9c5a25036694
         ref=$commit
         source_dir=${1:-"$HOME/.cache/qwen4-5090/basalt"}
@@ -36,7 +41,7 @@ fi
 if [[ "$profile" != converter ]]; then
     cmake -S "$source_dir" -B "$source_dir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CUDA_ARCHITECTURES=120 -DBASALT_MODELS=qwen4exp -DBUILD_TESTING=OFF
-    cmake --build "$source_dir/build" --parallel "${BASALT_BUILD_JOBS:-5}" --target basalt basalt-bench
+    cmake --build "$source_dir/build" --parallel "${BASALT_BUILD_JOBS:-5}" --target basalt
 fi
 if [[ ! -x "$source_dir/.venv/bin/python" ]]; then
     python3 -m venv "$source_dir/.venv"

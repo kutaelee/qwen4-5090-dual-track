@@ -2,18 +2,26 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [벤치마크](#벤치마크) · [서버 기동](#서버-기동)
 
-Qwen4를 로컬에서 실행하고 OpenCode, T3 Code, Hermes에 연결한다. 병렬 요청과 이미지에는 Basalt NVFP4를, 200,000토큰 텍스트 입력과 도구 호출에는 Basalt UD-Q6_K를 쓴다. llama.cpp 프로필은 비교용이다. 서버는 한 번에 하나만 실행한다.
+Qwen4를 로컬에서 실행하고 OpenCode, T3 Code, Hermes에 연결한다. Basalt NVFP4는 장문 입력, 이미지, 도구 호출을 처리한다. Basalt UD-Q6_K는 200,000토큰 텍스트와 도구 호출에 쓴다. 서버는 한 번에 하나만 실행한다.
 
 | 프로필 | 구성 | 전체 컨텍스트 | 포트 | 다운로드 |
 | --- | --- | ---: | ---: | ---: |
-| `a` | Basalt NVFP4, int8 KV, MTP 8 | 524,288 | 8093 | 42.3 GiB |
+| `a` | Basalt NVFP4, int8 KV, DFlash 2 | 368,640 | 8093 | 32.0 GiB |
 | `q6-basalt` | Basalt UD-Q6_K, INT8 Elastic KV, 텍스트 | 204,800 | 8094 | 48.3 GiB, 변환 팩 48.6 GiB 별도 |
 | `b` | llama.cpp UD-Q6_K, FP16 KV, MTP 1 | 65,536 | 8094 | 48.3 GiB |
 | `reference` | llama.cpp UD-Q4_K_XL, FP16 KV | 204,800 | 8091 | 33.7 GiB |
 
-컨텍스트는 입력과 출력의 합계다. A는 공유 KV 풀에서 요청을 최대 4개 처리한다. B는 고정 KV 캐시를 사용하며 PLE 테이블은 CPU에서 메모리 매핑한다. B의 컨텍스트는 Hermes Agent의 최소 요구치 64,000토큰을 충족한다.
+컨텍스트는 입력과 출력의 합계다. A는 1슬롯이며 OpenCode의 입력 한도는 350,000토큰, 출력 한도는 16,384토큰이다. 기존 524,288 컨텍스트와 4슬롯 설정은 `a-mtp`로 실행한다.
 
 ## 벤치마크
+
+### NVFP4 DFlash 2의 350K 실측
+
+![같은 OpenCode 작업의 완료 시간](assets/benchmark-dflash2.svg)
+
+RTX 5090 한 장에서 캐시 없이 **349,996토큰**을 넣어 표식 세 개와 도구 왕복을 확인했다. 같은 대화에 이미지를 추가한 **350,232토큰** 요청도 통과했다. 첫 토큰은 **12.11초**, 프리필은 평균 **29,690 tok/s**, GPU 전체 VRAM 피크는 **27,019 MiB**였다. OpenCode 2.4.4에서 같은 작업을 구성별로 한 번 실행했고, 두 번 모두 테스트와 도구 왕복을 통과했다. 이전 측정은 드래프팅을 껐으며, 이번에는 팩과 엔진, 서버 설정이 함께 바뀌었다. [측정 데이터](assets/nvfp4-dflash2-350k.json)
+
+아래 200K·500K·4슬롯 결과는 이전 NVFP4 팩에서 측정했다. 재현에는 `a-mtp`를 쓴다.
 
 ### 200,000토큰 도구 왕복
 
@@ -94,7 +102,7 @@ python -m pip install huggingface_hub
 export CUDACXX=/usr/local/cuda/bin/nvcc
 bash build-basalt.sh
 python recipe.py fetch a
-python recipe.py serve a --binary "$HOME/.cache/qwen4-5090/basalt/bin/basalt"
+python recipe.py serve a --binary "$HOME/.cache/qwen4-5090/basalt-dflash2/bin/basalt"
 ```
 
 **B · llama.cpp, PowerShell**
@@ -119,22 +127,30 @@ Bash에서 설정 파일을 편집하지 않고 A를 써 보려면 `OPENCODE_CON
 
 다른 OpenAI 호환 클라이언트도 같은 주소와 모델 ID를 사용한다. Windows 클라이언트에서 WSL 서버로 연결할 때는 먼저 Windows 쪽에서 루프백 주소에 접근할 수 있는지 확인한다.
 
+기존 NVFP4를 갱신할 때는 `python recipe.py client a opencode`로 만든 `qwen4-basalt` 항목을 적용하고 T3 Code 제공자 목록을 새로고침한다. 모델 ID는 `qwen4-basalt/qwen4-35b-a3b-nvfp4`다. OpenCode에서 대화가 길어지면 작업이 구분되는 지점에서 `/compact`로 요약할 수 있다.
+
 ## 측정 재현
 
-200,000토큰 도구 검증에는 `recipe.py serve` 명령에 `--matched-200k`를 추가한다. `a`를 먼저 실행하고 종료한 뒤 `b`를 실행한다. 두 테스트에 같은 입력 파일을 넘긴다. A를 WSL에서 실행한다면 양쪽에서 접근할 수 있는 경로에 입력 파일을 둔다.
+현재 350K 도구·이미지 검증은 ~a~ 서버를 띄운 뒤 실행한다.
 
 ```sh
-python benchmark.py a --matched-200k fixture-200k.json --output a-200k.json
+python benchmark.py a --long-tool 350000 --vision --output a-350k.json
+```
+
+이전 200K 비교를 재현하려면 `a-mtp`나 `b`를 띄울 때 `--matched-200k`를 붙인다. `q6-basalt`는 기본값으로 그 한도를 사용한다. 각 서버를 차례대로 기동하고 같은 입력 파일을 넘긴다.
+
+```sh
+python benchmark.py a-mtp --matched-200k fixture-200k.json --output a-200k.json
 python benchmark.py b --matched-200k fixture-200k.json --output b-200k.json
 ```
 
-200K 테스트 서버에 OpenCode를 연결할 때는 `python recipe.py client b opencode --matched-200k`로 설정을 출력한다. Basalt를 쓸 때는 `b`를 `a`로, Hermes Agent를 쓸 때는 `opencode`를 `hermes`로 바꾼다.
+200K 테스트 서버에 OpenCode를 연결할 때는 `python recipe.py client b opencode --matched-200k`로 설정을 출력한다. Basalt를 쓸 때는 `b`를 `a-mtp`로, Hermes Agent를 쓸 때는 `opencode`를 `hermes`로 바꾼다.
 
-짧은 검증과 A의 500K 검증에는 기본 서버 설정을 사용한다.
+이전 500K와 동시 요청 측정은 `bash build-basalt.sh "$HOME/.cache/qwen4-5090/basalt" a-mtp`로 빌드한 뒤 `a-mtp` 팩을 받아 기본 설정으로 실행한다.
 
 ```sh
-python benchmark.py a --parallel --long 200000 --long 500000
-python benchmark.py a --long-tool 500000
+python benchmark.py a-mtp --parallel --long 200000 --long 500000
+python benchmark.py a-mtp --long-tool 500000
 python benchmark.py b
 python benchmark.py reference
 ```

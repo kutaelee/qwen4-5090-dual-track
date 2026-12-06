@@ -1,6 +1,7 @@
 """Run the same text, retrieval and tool checks against a running profile."""
 
 import argparse
+import base64
 import concurrent.futures
 import hashlib
 import json
@@ -9,7 +10,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from recipe import MODELS
+from recipe import MODELS, ROOT
 
 
 MARKERS = ["EB7Q-91RW", "CJ4X-28LK", "PM2H-65SB"]
@@ -76,7 +77,7 @@ def completion(profile, messages, *, max_tokens=384, effort="off", stream=False,
     request["stream_options"] = {"include_usage": True}
     started = time.perf_counter()
     first = None
-    text, usage, timings, calls, finish = [], {}, {}, {}, None
+    text, reasoning, usage, timings, calls, finish = [], [], {}, {}, {}, None
     with body(profile, "/v1/chat/completions", request, timeout=timeout) as response:
         for line in response:
             if not line.startswith(b"data: {"):
@@ -96,7 +97,8 @@ def completion(profile, messages, *, max_tokens=384, effort="off", stream=False,
                     call["id"] = part.get("id") or call["id"]
                     for key, value in part.get("function", {}).items():
                         call["function"][key] += value
-                thoughts = delta.get("reasoning_content") or delta.get("reasoning")
+                thoughts = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                reasoning.append(thoughts)
                 if first is None and (content or (extra.get("tools") and (calls or thoughts))):
                     first = time.perf_counter()
                 text.append(content)
@@ -107,7 +109,7 @@ def completion(profile, messages, *, max_tokens=384, effort="off", stream=False,
               "markers": locations[0] >= 0 and locations[0] < locations[1] < locations[2],
               "usage": usage, "timings": timings}
     if extra.get("tools"):
-        result.update(content=content, finish=finish, tool_calls=list(calls.values()))
+        result.update(content=content, reasoning="".join(reasoning), finish=finish, tool_calls=list(calls.values()))
     return result
 
 
@@ -174,28 +176,39 @@ def calibrate(profile, target, tools=None):
     raise SystemExit(f"Could not calibrate {target} tokens. Last count: {count}.")
 
 
-def long_tool(profile, target):
-    tools = CODE_TOOLS
-    messages, count = calibrate(profile, target, tools)
-    started = time.perf_counter()
-    first = completion(profile, messages, max_tokens=2048, effort="high", tools=tools)
-    result = {"passed": False, "tokenizer_count": count, "call_usage": first["usage"]}
-    choice = first["choices"][0]
-    message = choice["message"]
-    calls = message.get("tool_calls") or []
-    if choice["finish_reason"] != "tool_calls" or len(calls) != 1:
+def long_tool(profile, target, vision=False):
+    messages, count = calibrate(profile, target, CODE_TOOLS)
+    options = {"stream": True, "effort": "high", "tools": CODE_TOOLS}
+    first = completion(profile, messages, max_tokens=1536, **options)
+    result = {"passed": False, "tokenizer_count": count, "call_usage": first["usage"], "call": first}
+    usage = first["usage"]
+    if abs(usage["prompt_tokens"] - target) > 32 or usage.get("prompt_tokens_details", {}).get("cached_tokens", 0):
+        raise RuntimeError(f"Expected a cold input near {target} tokens. Server usage: {usage}.")
+    if first["finish"] != "tool_calls" or len(first["tool_calls"]) != 1:
         return result
-    call = calls[0]
+    (call,) = first["tool_calls"]
     if not call["id"] or call["function"]["name"] != "check_codes" or json.loads(call["function"]["arguments"]) != {"codes": MARKERS}:
         return result
-    messages += [{"role": "assistant", "content": message.get("content") or "",
-                  "reasoning_content": message.get("reasoning_content") or "", "tool_calls": [call]},
-                 {"role": "tool", "tool_call_id": call["id"], "content": "Receipt: Q4-LONG-CHECK-207"}]
-    final = completion(profile, messages, max_tokens=512, effort="high", tools=tools, cache_prompt=True)
-    choice = final["choices"][0]
-    result.update(final_usage=final["usage"], wall_s=time.perf_counter() - started,
-                  passed=choice["finish_reason"] == "stop" and not choice["message"].get("tool_calls")
-                  and "Q4-LONG-CHECK-207" in (choice["message"].get("content") or ""))
+
+    receipt = "Q4-LONG-CHECK-207"
+    messages += [{"role": "assistant", "content": first["content"],
+                  "reasoning_content": first["reasoning"], "tool_calls": [call]},
+                 {"role": "tool", "tool_call_id": call["id"], "content": f"Receipt: {receipt}"}]
+    final = completion(profile, messages, max_tokens=512, cache_prompt=True, **options)
+    result.update(final=final, final_usage=final["usage"], wall_s=first["wall_s"] + final["wall_s"],
+                  passed=final["finish"] == "stop" and not final["tool_calls"] and receipt in final["content"])
+    if vision and result["passed"]:
+        chart = base64.b64encode((ROOT / "assets" / "vision-bars.png").read_bytes()).decode("ascii")
+        messages += [{"role": "assistant", "content": final["content"], "reasoning_content": final["reasoning"]},
+                     {"role": "user", "content": [
+                         {"type": "text", "text": "Which bar in the image is taller? Reply with only blue or red."},
+                         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{chart}"}},
+                     ]}]
+        image = completion(profile, messages, max_tokens=512, cache_prompt=True, **options)
+        result["vision"] = image
+        result["vision_passed"] = (image["finish"] == "stop" and not image["tool_calls"]
+                                   and image["content"].strip().lower().rstrip(".") == "blue")
+        result["passed"] = result["vision_passed"]
     return result
 
 
@@ -261,7 +274,8 @@ def main():
     parser.add_argument("track", choices=MODELS)
     parser.add_argument("--long", action="append", default=[], type=int, help="Target input tokens, measured by the server tokenizer")
     parser.add_argument("--parallel", action="store_true", help="Issue two simultaneous requests")
-    parser.add_argument("--long-tool", type=int, help="Run a dedicated long-input tool round trip on A")
+    parser.add_argument("--long-tool", type=int, help="Run a long-input tool round trip on a or a-mtp")
+    parser.add_argument("--vision", action="store_true", help="Append an image to the long tool conversation")
     parser.add_argument("--matched-200k", type=Path, metavar="FIXTURE", help="Use or create a shared 200K tool fixture")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -270,13 +284,16 @@ def main():
         parser.error("Run the matched 200K tool trial by itself.")
     if any(length < 8192 or length + 128 >= profile["context"] for length in args.long):
         parser.error("Long input must leave room for the generated response within the server context.")
-    if args.long_tool is not None and (args.track != "a" or args.long_tool < 8192 or args.long_tool + 3000 >= profile["context"]):
-        parser.error("The long tool check needs profile A and 3000 tokens of headroom.")
+    if args.vision and not args.long_tool:
+        parser.error("--vision requires --long-tool.")
+    if args.long_tool is not None and (args.track not in {"a", "a-mtp"} or args.long_tool < 8192
+                                      or args.long_tool + 3000 >= profile["context"]):
+        parser.error("The long tool check needs an NVFP4 profile and 3000 tokens of headroom.")
 
     if args.matched_200k:
         rows = {"model": profile["model"], "matched_200k": matched_roundtrip(profile, args.matched_200k)}
     elif args.long_tool:
-        rows = {"model": profile["model"], "long_tool_roundtrip": long_tool(profile, args.long_tool)}
+        rows = {"model": profile["model"], "long_tool_roundtrip": long_tool(profile, args.long_tool, vision=args.vision)}
     else:
         rows = {"model": profile["model"], "common": completion(profile, user(common_input()), stream=True),
                 "accuracy_off": accuracy(profile, "off"), "tool_roundtrip": tool_check(profile)}
@@ -299,7 +316,8 @@ def main():
     if args.output:
         args.output.write_text(document, encoding="utf-8")
     print(document, end="")
-    if args.matched_200k and not rows["matched_200k"]["passed"]:
+    if (args.matched_200k and not rows["matched_200k"]["passed"]
+            or args.long_tool and not rows["long_tool_roundtrip"]["passed"]):
         raise SystemExit(1)
 
 

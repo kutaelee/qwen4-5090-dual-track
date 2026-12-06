@@ -1,6 +1,26 @@
 {
   "a": {
     "repository": "kaushikvira/Qwen4-35B-A3B-nvfp4-basalt",
+    "revision": "3d7ac37200e3fd38219cca163f1fd4c3261b807d",
+    "engine": "Basalt v0.7.0 (c4beef52)",
+    "engine_commit": "c4beef52cc8b6f3e45e8ce0faedee0588e83eaf2",
+    "model": "qwen4-35b-a3b-nvfp4",
+    "port": 8093,
+    "context": 368640,
+    "output": 16384,
+    "files": [
+      {
+        "name": "Qwen4-35B-A3B-NVFP4.basalt",
+        "bytes": 34384262390,
+        "sha256": "713ac2fbcf8e6a97d252fa55feba7a2c21fd347e4c315ddcbc547cddcd8f646c"
+      }
+    ],
+    "label": "Qwen4-35B-A3B NVFP4 - DFlash 2 350K",
+    "drafter": "dflash2",
+    "input": 350000
+  },
+  "a-mtp": {
+    "repository": "kaushikvira/Qwen4-35B-A3B-nvfp4-basalt",
     "revision": "82f9c4ad6810cf1fea32dc97f7853e3412e8e187",
     "engine": "Basalt 4dbca9ce",
     "engine_commit": "4dbca9ceb6e9578f4a7b2d20bc2d9c5a25036694",

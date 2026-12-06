@@ -13,8 +13,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 MODELS = json.loads((ROOT / "models.json").read_text(encoding="utf-8"))
-PROVIDERS = {"a": "qwen4-basalt", "b": "qwen4-precision", "q6-basalt": "qwen4-precision", "reference": "qwen4-local"}
-BASALT_TRACKS = {"a", "q6-basalt"}
+PROVIDERS = {
+    "a": "qwen4-basalt", "a-mtp": "qwen4-basalt", "b": "qwen4-precision",
+    "q6-basalt": "qwen4-precision", "reference": "qwen4-local",
+}
+BASALT_TRACKS = {"a", "a-mtp", "q6-basalt"}
 
 
 def artifact_paths(track, directory):
@@ -52,9 +55,14 @@ def basalt_config(model, weights, matched_200k=False):
         }],
         "server": {"host": "127.0.0.1", "port": model["port"]},
     }
+    if model.get("drafter") == "dflash2":
+        config["engine"].pop("relaxed-drafting")
+        config["engine"].update({"drafter": "dflash2", "ple-io": "ram", "vram-reserve-mib": 2048})
+        config["models"][0]["max-running"] = 1
     if matched_200k or "conversion_source" in model:
         config["engine"]["spec"] = 0
-        del config["engine"]["relaxed-drafting"]
+        config["engine"].pop("relaxed-drafting", None)
+        config["engine"].pop("drafter", None)
         config["models"][0].update({"max-context": 204800, "max-running": 1, "vision": "off"})
     if "conversion_source" in model:
         config["engine"]["vram-reserve-mib"] = 2048
@@ -170,7 +178,7 @@ def client(track, target, matched_200k=False):
                 "name": selection,
                 "options": {"baseURL": endpoint, "apiKey": "local-only"},
                 "models": {selection: {
-                    "name": selection, "tool_call": True, "reasoning": track != "reference",
+                    "name": model.get("label", selection), "tool_call": True, "reasoning": track != "reference",
                     "modalities": {"input": ["text"] if track in {"reference", "q6-basalt"} or matched_200k else ["text", "image"],
                                    "output": ["text"]},
                     "options": options,

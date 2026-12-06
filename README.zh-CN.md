@@ -2,18 +2,26 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [测试结果](#测试结果) · [启动服务](#启动服务)
 
-在本机运行 Qwen4，通过 OpenAI 兼容接口接入 OpenCode、T3 Code 或 Hermes。并发请求和图像输入用 Basalt NVFP4，200,000 token 文本输入和工具调用用 Basalt UD-Q6_K。llama.cpp 配置用于对照测试。每次只运行一个推理服务。
+在本机运行 Qwen4，通过 OpenAI 兼容接口接入 OpenCode、T3 Code 或 Hermes。Basalt NVFP4 支持长输入、图像和工具调用。Basalt UD-Q6_K 用于 200,000 token 的文本输入和工具调用。每次只运行一个推理服务。
 
 | 配置 | 运行方式 | 上下文总长度 | 端口 | 下载大小 |
 | --- | --- | ---: | ---: | ---: |
-| `a` | Basalt NVFP4、int8 KV、MTP 8 | 524,288 | 8093 | 42.3 GiB |
+| `a` | Basalt NVFP4、int8 KV、DFlash 2 | 368,640 | 8093 | 32.0 GiB |
 | `q6-basalt` | Basalt UD-Q6_K、INT8 弹性 KV、纯文本 | 204,800 | 8094 | 48.3 GiB，转换文件另占 48.6 GiB |
 | `b` | llama.cpp UD-Q6_K、FP16 KV、MTP 1 | 65,536 | 8094 | 48.3 GiB |
 | `reference` | llama.cpp UD-Q4_K_XL、FP16 KV | 204,800 | 8091 | 33.7 GiB |
 
-上下文总长度包含输入和输出。A 使用共享 KV 池，最多同时处理四个请求。B 使用固定大小的 KV 缓存，并在 CPU 侧映射 PLE 表。B 的上下文满足 Hermes Agent 至少 64,000 token 的要求。
+上下文总长度包含输入和输出。A 使用单槽位，OpenCode 的输入和输出上限分别为 350,000 和 16,384 token。原先 524,288 token、四槽位的配置保留为 `a-mtp`。
 
 ## 测试结果
+
+### NVFP4 DFlash 2 的 350K 测试
+
+![同一项 OpenCode 任务的耗时](assets/benchmark-dflash2.svg)
+
+单张 RTX 5090 在未命中缓存的情况下，通过了 **349,996 token** 的工具测试。模型找到了三个标记，并在收到工具结果后返回正确回执。随后在同一对话中加入图像，**350,232 token** 的请求也通过了。首 token 延迟为 **12.11 秒**，预填充平均 **29,690 tok/s**，整卡显存峰值为 **27,019 MiB**。OpenCode 2.4.4 使用每种配置各执行一次相同的编码任务，两次均通过测试和工具检查。旧配置关闭了推测解码，本次同时更新了模型包、引擎和服务设置。 [测量数据](assets/nvfp4-dflash2-350k.json)
+
+下方的 200K、500K 和四槽位结果来自旧版 NVFP4 模型包。复现时使用 `a-mtp`。
 
 ### 200,000 token 工具调用往返
 
@@ -44,7 +52,7 @@ A 在没有复用缓存的情况下，用 **33.44 秒**找回了 **500,016 个�
 
 **测试环境。** RTX 5090（驱动报告 32,607 MiB）、Ryzen 9 9950X3D、128 GB 内存和 NVMe SSD。系统为 Windows 11 Pro build 26200，驱动版本为 610.88。Basalt 运行在 WSL2 的 Ubuntu 26.04 中，虚拟机可用内存约为 47 GiB。llama.cpp 使用 Windows CUDA 13.5 构建。编码任务使用 OpenCode 2.4.4。
 
-**相同输入。** 三组使用相同的 9,205 token 输入，关闭思考，随机种子为 4831，最多生成 384 token。首 token 延迟由 HTTP 客户端测量，生成速度取自服务端计时。显存为整卡峰值，包含 A 的 500K 测试和 B 的图像测试。
+复现旧版 500K 和并发测试时，先运行 `bash build-basalt.sh "$HOME/.cache/qwen4-5090/basalt" a-mtp`，再下载 `a-mtp` 模型包并按默认设置启动。
 
 | 配置 | 首 token | 生成速度 | 总耗时 | 显存峰值 | 标记 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -94,7 +102,7 @@ python -m pip install huggingface_hub
 export CUDACXX=/usr/local/cuda/bin/nvcc
 bash build-basalt.sh
 python recipe.py fetch a
-python recipe.py serve a --binary "$HOME/.cache/qwen4-5090/basalt/bin/basalt"
+python recipe.py serve a --binary "$HOME/.cache/qwen4-5090/basalt-dflash2/bin/basalt"
 ```
 
 **B · llama.cpp，PowerShell**
@@ -119,22 +127,30 @@ Linux 版 `llama-server` 也能使用 B 配置。运行 Q4 对照组时，把 `b
 
 其他 OpenAI 兼容客户端也可以使用同一接口地址和模型 ID。Windows 客户端连接 WSL 服务时，先在 Windows 侧确认环回地址可以访问。
 
+更新 NVFP4 时，用 `python recipe.py client a opencode` 生成配置，替换原来的 `qwen4-basalt` 项，再刷新 T3 Code 的提供方列表。模型 ID 为 `qwen4-basalt/qwen4-35b-a3b-nvfp4`。OpenCode 对话变长后，可以在一个任务阶段结束时用 `/compact` 进行摘要。
+
 ## 复现测试
 
-进行 200,000 token 工具测试时，在 `recipe.py serve` 命令中加上 `--matched-200k`。先启动 `a`，停止后再启动 `b`。两次测试使用同一个输入文件。如果 A 在 WSL 中运行，请把文件放在两个系统都能访问的位置。
+启动 ~a~ 后，运行下面的命令验证 350K 的工具调用和图像输入。
 
 ```sh
-python benchmark.py a --matched-200k fixture-200k.json --output a-200k.json
+python benchmark.py a --long-tool 350000 --vision --output a-350k.json
+```
+
+复现旧版 200K 对照测试时，启动 `a-mtp` 或 `b` 时加上 `--matched-200k`。`q6-basalt` 默认使用这套限制。依次运行各服务，并使用同一个输入文件。
+
+```sh
+python benchmark.py a-mtp --matched-200k fixture-200k.json --output a-200k.json
 python benchmark.py b --matched-200k fixture-200k.json --output b-200k.json
 ```
 
-要将 OpenCode 接入 200K 测试服务，运行 `python recipe.py client b opencode --matched-200k` 生成配置。使用 Basalt 时将 `b` 改成 `a`，使用 Hermes Agent 时将 `opencode` 改成 `hermes`。
+要将 OpenCode 接入 200K 测试服务，运行 `python recipe.py client b opencode --matched-200k` 生成配置。使用 Basalt 时将 `b` 改成 `a-mtp`，使用 Hermes Agent 时将 `opencode` 改成 `hermes`。
 
 短输入测试和 A 的 500K 测试使用默认服务配置。
 
 ```sh
-python benchmark.py a --parallel --long 200000 --long 500000
-python benchmark.py a --long-tool 500000
+python benchmark.py a-mtp --parallel --long 200000 --long 500000
+python benchmark.py a-mtp --long-tool 500000
 python benchmark.py b
 python benchmark.py reference
 ```

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 222" role="img" aria-labelledby="title desc">
+  <title id="title">OpenCode coding task completion time</title>
+  <desc id="desc">The earlier configuration finished in 16.62 seconds. The DFlash 2 configuration finished in 6.35 seconds. Both passed the same task once.</desc>
+  <rect width="720" height="222" rx="12" fill="#111827"/>
+  <g font-family="system-ui, -apple-system, sans-serif" fill="#f9fafb">
+    <text x="26" y="37" font-size="20" font-weight="600">OpenCode coding task completion time</text>
+    <text x="26" y="89" font-size="16">Earlier A</text>
+    <text x="26" y="135" font-size="16">DFlash 2 A</text>
+    <rect x="168" y="68" width="490" height="28" rx="4" fill="#283447"/>
+    <rect x="168" y="114" width="490" height="28" rx="4" fill="#283447"/>
+    <rect x="168" y="68" width="452.43" height="28" rx="4" fill="#94a3b8"/>
+    <rect x="168" y="114" width="172.86" height="28" rx="4" fill="#5eead4"/>
+    <text x="611" y="88" text-anchor="end" fill="#111827" font-size="15" font-weight="700">16.62 s</text>
+    <text x="332" y="134" text-anchor="end" fill="#111827" font-size="15" font-weight="700">6.35 s</text>
+    <g font-size="12" fill="#cbd5e1">
+      <text x="168" y="162">0</text>
+      <text x="331" y="162" text-anchor="middle">6</text>
+      <text x="495" y="162" text-anchor="middle">12</text>
+      <text x="658" y="162" text-anchor="end">18 s</text>
+      <text x="26" y="198">OpenCode 2.4.4, one run per configuration. Tests and tool checks passed on both.</text>
+    </g>
+  </g>
+</svg>

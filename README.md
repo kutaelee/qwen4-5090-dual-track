@@ -2,18 +2,26 @@
 
 [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Benchmarks](#benchmarks) · [Setup](#start-a-server)
 
-Run Qwen4 through a local OpenAI-compatible endpoint. Use Basalt NVFP4 for concurrent requests and image input, or Basalt UD-Q6_K for text and tool calls at 200,000 input tokens. The llama.cpp profiles are available for comparison. Run one server at a time.
+Run Qwen4 through a local OpenAI-compatible endpoint. Use Basalt NVFP4 for long prompts, images and tools, or Basalt UD-Q6_K for text at 200,000 input tokens. Run one server at a time.
 
 | Profile | Runtime | Context | Port | Download |
 | --- | --- | ---: | ---: | ---: |
-| `a` | Basalt NVFP4, int8 KV, MTP 8 | 524,288 | 8093 | 42.3 GiB |
+| `a` | Basalt NVFP4, int8 KV, DFlash 2 | 368,640 | 8093 | 32.0 GiB |
 | `q6-basalt` | Basalt UD-Q6_K, INT8 elastic KV, text only | 204,800 | 8094 | 48.3 GiB, plus 48.6 GiB for the converted pack |
 | `b` | llama.cpp UD-Q6_K, FP16 KV, MTP 1 | 65,536 | 8094 | 48.3 GiB |
 | `reference` | llama.cpp UD-Q4_K_XL, FP16 KV | 204,800 | 8091 | 33.7 GiB |
 
-The context column includes the response. Profile A exposes up to four concurrent requests from a shared KV pool. The Basalt Q6 profile uses one slot and caps OpenCode input at 200,000 tokens with up to 4,096 output tokens. Profile B uses a fixed cache and maps the PLE table on the CPU.
+Context includes input and output. Profile A uses one slot. OpenCode allows 350,000 input and 16,384 output tokens. Use `a-mtp` for the earlier 524,288-context, four-slot setup.
 
 ## Benchmarks
+
+### NVFP4 DFlash 2 at 350K
+
+![OpenCode coding task completion time](assets/benchmark-dflash2.svg)
+
+On one RTX 5090, a cold **349,996-token** request found three markers and completed a tool round trip. An image added to the same conversation passed at **350,232 input tokens**. Time to first token was **12.11 s**, cold prefill averaged **29,690 tok/s**, and whole-device VRAM peaked at **27,019 MiB**. Both OpenCode 2.4.4 runs passed the same coding task and tool checks, once per configuration. The earlier run had drafting off. The comparison includes the pack, engine and server settings. [Measurements](assets/nvfp4-dflash2-350k.json)
+
+The following 200K, 500K and four-slot results used the earlier NVFP4 pack. Use `a-mtp` to reproduce them.
 
 ### 200,000-token tool round trip
 
@@ -77,7 +85,7 @@ In a separate production-profile test with a different prompt, Q4 completed a 20
 
 Use a 32 GB Blackwell GPU for the profiles as written. Plan for 64 GB of system RAM and at least 50 GiB free for A, 55 GiB for B or 110 GiB for Basalt Q6 conversion and build files on an NVMe SSD. The original test machine had one RTX 5090, 128 GB of host RAM and two NVMe drives. The RAM and disk figures for setup are planning figures. Smaller GPUs and 64 GB hosts have no measured results in this report.
 
-Python 3.11+ is required. Basalt uses Linux or WSL2 with CUDA 13, CMake 3.24+, Ninja and GCC 13+. In WSL, keep the Basalt checkout and weights on the Linux filesystem. For profile B, use a CUDA build from [llama.cpp b12973](https://github.com/ggml-org/llama.cpp/releases/tag/b12973). On Windows, extract the matching CUDA runtime archive beside `llama-server.exe` if the libraries are absent.
+The recipe uses Python 3.11 or newer. Use Python 3.12 or newer for the current Basalt A build. Basalt uses Linux or WSL2 with CUDA 13, CMake 3.24+, Ninja and GCC 13+. In WSL, keep the Basalt checkout and weights on the Linux filesystem. For profile B, use a CUDA build from [llama.cpp b12973](https://github.com/ggml-org/llama.cpp/releases/tag/b12973). On Windows, extract the matching CUDA runtime archive beside `llama-server.exe` if the libraries are absent.
 
 ## Start a server
 
@@ -92,7 +100,7 @@ python -m pip install huggingface_hub
 export CUDACXX=/usr/local/cuda/bin/nvcc
 bash build-basalt.sh
 python recipe.py fetch a
-python recipe.py serve a --binary "$HOME/.cache/qwen4-5090/basalt/bin/basalt"
+python recipe.py serve a --binary "$HOME/.cache/qwen4-5090/basalt-dflash2/bin/basalt"
 ```
 
 **B · llama.cpp, PowerShell**
@@ -105,7 +113,7 @@ python recipe.py serve b --models E:/models/qwen4 --binary C:/tools/llama/llama-
 
 **Basalt Q6 200K, Linux or WSL2**
 
-Run this from the repository root in Bash. The converter uses A's pinned checkout and removes the trailing draft layer. The serving build includes the [upstream Qwen4 patch](https://github.com/jesdga95/basalt/pull/1258).
+Run this from the repository root in Bash. The converter uses the earlier pinned checkout and removes the trailing draft layer. The serving build includes the [upstream Qwen4 patch](https://github.com/jesdga95/basalt/pull/1258).
 
 ```sh
 python3 -m venv .venv
@@ -138,23 +146,31 @@ Other OpenAI-compatible clients can use the same endpoint and model ID. If a Win
 
 **T3 Code.** Use `python recipe.py client q6-basalt opencode` to generate the OpenCode provider entry. Add it to the OpenCode configuration that T3 Code's OpenCode provider loads, then refresh providers in T3 Code and select `qwen4-precision/qwen4-35b-a3b-ud-q6-k-basalt`. To replace the old Q6 selector entry, remove `qwen4-35b-a3b-ud-q6-k` from the provider's model list and from T3 Code favorites if it is saved there.
 
+To update NVFP4 in OpenCode or T3 Code, replace the existing `qwen4-basalt` provider entry with the output of `python recipe.py client a opencode` and refresh T3 Code providers. The model ID stays `qwen4-basalt/qwen4-35b-a3b-nvfp4`. Use `/compact` at a natural break in a long OpenCode session if needed.
+
 ## Reproduce the benchmarks
 
-For the 200,000-token tool test, add `--matched-200k` when serving `a` or `b`. The `q6-basalt` profile uses those server limits by default. Start and stop each server before switching and pass the same fixture file to all tests. If you use both Windows and WSL clients, keep the fixture on a path both can access.
+Reproduce the current 350K tool and image check with the ~a~ server running.
 
 ```sh
-python benchmark.py a --matched-200k fixture-200k.json --output a-200k.json
+python benchmark.py a --long-tool 350000 --vision --output a-350k.json
+```
+
+For the earlier 200K comparison, add `--matched-200k` when serving `a-mtp` or `b`. The `q6-basalt` profile uses those limits by default. Start each server in turn and reuse the same input file.
+
+```sh
+python benchmark.py a-mtp --matched-200k fixture-200k.json --output a-200k.json
 python benchmark.py q6-basalt --matched-200k fixture-200k.json --output q6-basalt-200k.json
 python benchmark.py b --matched-200k fixture-200k.json --output b-200k.json
 ```
 
-To connect OpenCode to the 200K test server, generate its profile with `python recipe.py client b opencode --matched-200k`. Replace `b` with `a` for Basalt or `opencode` with `hermes` for Hermes Agent.
+To connect OpenCode to the 200K test server, generate its profile with `python recipe.py client b opencode --matched-200k`. Replace `b` with `a-mtp` for Basalt or `opencode` with `hermes` for Hermes Agent.
 
-For the shorter checks and A's 500K run, use the standard server settings.
+Build the earlier profile with `bash build-basalt.sh "$HOME/.cache/qwen4-5090/basalt" a-mtp`, then fetch and serve `a-mtp` for the 500K and concurrency checks.
 
 ```sh
-python benchmark.py a --parallel --long 200000 --long 500000
-python benchmark.py a --long-tool 500000
+python benchmark.py a-mtp --parallel --long 200000 --long 500000
+python benchmark.py a-mtp --long-tool 500000
 python benchmark.py b
 python benchmark.py reference
 ```

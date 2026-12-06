@@ -2,18 +2,26 @@
 
 [English](README.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [ベンチマーク](#ベンチマーク) · [サーバーを起動する](#サーバーを起動する)
 
-Qwen4をローカルで動かし、OpenAI互換APIでOpenCode、T3 Code、Hermesに接続する。並列リクエストや画像入力にはBasalt NVFP4を、200,000トークンのテキスト入力とツール呼び出しにはBasalt UD-Q6_Kを使う。llama.cppのプロファイルは比較用。サーバーは同時に1つだけ起動する。
+Qwen4をローカルで動かし、OpenAI互換APIでOpenCode、T3 Code、Hermesに接続する。Basalt NVFP4は長い入力、画像、ツール呼び出しに対応する。Basalt UD-Q6_Kは200,000トークンのテキスト入力とツール呼び出しに使う。サーバーは同時に1つだけ起動する。
 
 | プロファイル | 構成 | コンテキスト上限 | ポート | ダウンロード容量 |
 | --- | --- | ---: | ---: | ---: |
-| `a` | Basalt NVFP4、int8 KV、MTP 8 | 524,288 | 8093 | 42.3 GiB |
+| `a` | Basalt NVFP4、int8 KV、DFlash 2 | 368,640 | 8093 | 32.0 GiB |
 | `q6-basalt` | Basalt UD-Q6_K、INT8可変KV、テキスト専用 | 204,800 | 8094 | 48.3 GiB、変換後のファイルは別途48.6 GiB |
 | `b` | llama.cpp UD-Q6_K、FP16 KV、MTP 1 | 65,536 | 8094 | 48.3 GiB |
 | `reference` | llama.cpp UD-Q4_K_XL、FP16 KV | 204,800 | 8091 | 33.7 GiB |
 
-コンテキスト上限には入力と出力の両方が含まれる。AはKVプールを共有し、最大4件のリクエストを同時に処理する。Bは固定サイズのKVキャッシュを使い、PLEテーブルをCPU側にメモリマップする。Bの上限はHermes Agentが要求する64,000トークンを満たす。
+コンテキスト上限には入力と出力の両方が含まれる。Aは1スロットで、OpenCodeの入力上限は350,000トークン、出力上限は16,384トークン。以前の524,288トークン、4スロットの構成は `a-mtp` で実行できる。
 
 ## ベンチマーク
+
+### NVFP4 DFlash 2の350K計測
+
+![同じOpenCodeタスクの所要時間](assets/benchmark-dflash2.svg)
+
+RTX 5090 1枚でキャッシュを使わず **349,996トークン** を入力し、3つのマーカーとツールの往復を確認した。同じ会話に画像を追加した **350,232トークン** のリクエストにも合格した。最初のトークンまで **12.11秒**、プリフィルは平均 **29,690 tok/s**、GPU全体のVRAMピークは **27,019 MiB**。OpenCode 2.4.4で同じ課題を構成ごとに1回実行し、どちらもテストとツールの確認に合格した。旧構成では投機的デコードを無効にしていた。今回はモデルパック、エンジン、サーバー設定を更新した。 [測定データ](assets/nvfp4-dflash2-350k.json)
+
+以下の200K、500K、4スロットの結果は以前のNVFP4パックで計測した。再現には `a-mtp` を使う。
 
 ### 200,000トークンのツール呼び出しと応答
 
@@ -44,7 +52,7 @@ Aはキャッシュを再利用せず、**500,016トークン**の入力から3�
 
 **テスト環境。** RTX 5090（ドライバー報告値32,607 MiB）、Ryzen 9 9950X3D、RAM 128 GB、NVMe SSD。Windows 11 Pro build 26200、NVIDIAドライバー610.88。BasaltはWSL2のUbuntu 26.04で動かし、ゲスト側のRAMは約47 GiBだった。llama.cppはWindows CUDA 13.5ビルド、エージェントはOpenCode 2.4.4を使用した。
 
-**共通入力。** 3つのプロファイルに同じ9,205トークンを渡し、思考をオフにした。シードは4831、出力上限は384トークン。最初のトークンまでの時間はHTTPクライアント側で計測し、生成速度にはサーバーの計測値を使った。VRAMはGPU全体のピークで、Aの500KテストとBの画像テストを含む。
+以前の500Kおよび並列テストは、`bash build-basalt.sh "$HOME/.cache/qwen4-5090/basalt" a-mtp` でビルドし、`a-mtp` のパックをダウンロードして標準設定で実行する。
 
 | プロファイル | 最初のトークン | 生成速度 | 総時間 | VRAMピーク | マーカー |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -94,7 +102,7 @@ python -m pip install huggingface_hub
 export CUDACXX=/usr/local/cuda/bin/nvcc
 bash build-basalt.sh
 python recipe.py fetch a
-python recipe.py serve a --binary "$HOME/.cache/qwen4-5090/basalt/bin/basalt"
+python recipe.py serve a --binary "$HOME/.cache/qwen4-5090/basalt-dflash2/bin/basalt"
 ```
 
 **B · llama.cpp、PowerShell**
@@ -119,22 +127,30 @@ Bashで設定ファイルを編集せずにAを試すには、`OPENCODE_CONFIG_C
 
 他のOpenAI互換クライアントでも同じアドレスとモデルIDを使える。WindowsのクライアントからWSLのサーバーへ接続するときは、Windows側からループバックアドレスにアクセスできることを先に確認する。
 
+NVFP4を更新するには、`python recipe.py client a opencode` の出力で既存の `qwen4-basalt` を更新し、T3 Codeのプロバイダー一覧を更新する。モデルIDは `qwen4-basalt/qwen4-35b-a3b-nvfp4`。OpenCodeの会話が長くなったら、作業の区切りで `/compact` を使って要約できる。
+
 ## ベンチマークを再現する
 
-200,000トークンのツールテストでは、`recipe.py serve` コマンドに `--matched-200k` を追加する。先に `a` を実行して停止し、その後に `b` を実行する。両方のテストに同じ入力ファイルを渡す。AをWSLで動かす場合は、両方の環境からアクセスできる場所にファイルを置く。
+現在の350Kツール・画像テストは、~a~ のサーバーを起動してから実行する。
 
 ```sh
-python benchmark.py a --matched-200k fixture-200k.json --output a-200k.json
+python benchmark.py a --long-tool 350000 --vision --output a-350k.json
+```
+
+以前の200K比較を再現するには、`a-mtp` または `b` の起動時に `--matched-200k` を付ける。`q6-basalt` は標準でこの上限を使う。サーバーを順に起動・停止し、同じ入力ファイルを使う。
+
+```sh
+python benchmark.py a-mtp --matched-200k fixture-200k.json --output a-200k.json
 python benchmark.py b --matched-200k fixture-200k.json --output b-200k.json
 ```
 
-OpenCodeを200Kのテストサーバーに接続するには、`python recipe.py client b opencode --matched-200k` で設定を生成する。Basaltを使う場合は `b` を `a` に、Hermes Agentを使う場合は `opencode` を `hermes` に置き換える。
+OpenCodeを200Kのテストサーバーに接続するには、`python recipe.py client b opencode --matched-200k` で設定を生成する。Basaltを使う場合は `b` を `a-mtp` に、Hermes Agentを使う場合は `opencode` を `hermes` に置き換える。
 
 短い入力のテストとAの500Kテストには、標準のサーバー設定を使用する。
 
 ```sh
-python benchmark.py a --parallel --long 200000 --long 500000
-python benchmark.py a --long-tool 500000
+python benchmark.py a-mtp --parallel --long 200000 --long 500000
+python benchmark.py a-mtp --long-tool 500000
 python benchmark.py b
 python benchmark.py reference
 ```
