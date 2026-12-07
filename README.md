@@ -15,6 +15,8 @@ Context includes input and output. Profile A uses one slot. OpenCode allows 350,
 
 ## Benchmarks
 
+[Eight-session profile for a single 96 GB Blackwell GPU](multi-session.md) includes the measured Basalt configuration, timings and resource headroom.
+
 ### NVFP4 DFlash 2 at 350K
 
 ![OpenCode coding task completion time](assets/benchmark-dflash2.svg)

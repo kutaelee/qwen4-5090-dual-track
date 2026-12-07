@@ -15,6 +15,8 @@ Qwen4를 로컬에서 실행하고 OpenCode, T3 Code, Hermes에 연결한다. Ba
 
 ## 벤치마크
 
+[96 GB Blackwell GPU 한 장의 8세션 설정](multi-session.md)에서 Basalt 설정, 처리 시간, 자원 여유 실측을 확인할 수 있다.
+
 ### NVFP4 DFlash 2의 350K 실측
 
 ![같은 OpenCode 작업의 완료 시간](assets/benchmark-dflash2.svg)

@@ -15,6 +15,8 @@ Qwen4をローカルで動かし、OpenAI互換APIでOpenCode、T3 Code、Hermes
 
 ## ベンチマーク
 
+[96 GB Blackwell GPU 1枚での8セッション構成](multi-session.md)に、Basaltの設定、処理時間、リソースの実測値をまとめた。
+
 ### NVFP4 DFlash 2の350K計測
 
 ![同じOpenCodeタスクの所要時間](assets/benchmark-dflash2.svg)

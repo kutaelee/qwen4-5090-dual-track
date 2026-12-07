@@ -15,6 +15,8 @@
 
 ## 测试结果
 
+[单张 96 GB Blackwell GPU 的八会话配置](multi-session.md)提供 Basalt 设置、完成时间和资源余量实测数据。
+
 ### NVFP4 DFlash 2 的 350K 测试
 
 ![同一项 OpenCode 任务的耗时](assets/benchmark-dflash2.svg)
